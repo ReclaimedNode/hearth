@@ -23,6 +23,15 @@ import time
 from http import HTTPStatus
 from http.server import ThreadingHTTPServer
 
+NEVER = ("accelerometer", "geolocation", "gyroscope", "hid", "magnetometer", "midi", "payment", "serial", "usb")
+SENSES = ("camera", "display-capture", "microphone")
+
+
+def may_use(*own):
+    """The Permissions-Policy header (2.4.5): what no page of ours needs is off, also for anything that got into one. `own` is what this page may ask for."""
+    return ", ".join([f"{n}=({'self' if n in own else ''})" for n in SENSES] + [n + "=()" for n in NEVER])
+
+
 MAX_AT_ONCE = 256
 HEAD_WITHIN = 30                             # seconds; also how long a kept-open connection may sit unused
 BODY_WITHIN, BODY_RATE = 30, 50_000          # a body: this many seconds, and one more for every 50 KB

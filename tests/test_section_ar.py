@@ -198,6 +198,22 @@ try:
     got.update({(port, line): raw(port, line) for port in (DOOR, PORT) for line in ("GET / HTTP/zebra", "GET / zebra HTTP/1.1", "GET /" + "a" * 70000 + " HTTP/1.1", "GET /nothing HTTP/1.1\r\nContent-Length: +5", "HEAD /nothing HTTP/1.1")})
     check("no answer says what the server is made of, or repeats what was sent", all(a and not tells.search(a) for a in got.values()), {k[1][:40]: a[:200] for k, a in got.items() if not a or tells.search(a)})
 
+    # ---- the headers (2.4.5, the second penetration test)
+    def heads(method, path, token=None, **h):
+        c = http.client.HTTPConnection("127.0.0.1", DOOR, timeout=60)
+        c.request(method, path, None, {"Host": NAME, "X-Real-IP": "203.0.113.9", "X-Forwarded-Proto": "https", **({"Authorization": "Bearer " + token} if token else {}), **h})
+        r = c.getresponse(); r.read(); c.close()
+        return r.status, r.headers
+    got = {k: heads(*k) for k in (("GET", "/"), ("GET", "/api/v1/hello"), ("GET", "/api/v1/hello", TOKEN), ("OPTIONS", "/"))}
+    check("https for a year, once on every answer, and for no other name of the household", [a[0] for a in got.values()] == [200, 401, 200, 405]
+          and all(a[1].get_all("Strict-Transport-Security") == ["max-age=31536000"] for a in got.values()), {k[:2]: (a[0], a[1].get_all("Strict-Transport-Security")) for k, a in got.items()})
+    check("... and not over plain http", heads("GET", "/", **{"X-Forwarded-Proto": "http"})[1].get("Strict-Transport-Security") is None)
+    page, inner = got[("GET", "/")][1], got[("GET", "/api/v1/hello", TOKEN)][1]
+    check("the sign-in's pages may use no camera, microphone, screen or place", all(f"{n}=()" in (page.get("Permissions-Policy") or "") for n in ("camera", "microphone", "display-capture", "geolocation", "usb", "payment")))
+    check("the hub's own page keeps the three it needs, and nothing else", len(inner.get_all("Permissions-Policy") or []) == 1 and sorted(re.findall(r"([a-z-]+)=\(self\)", inner["Permissions-Policy"])) == ["camera", "display-capture", "microphone"]
+          and "geolocation=()" in inner["Permissions-Policy"], inner.get_all("Permissions-Policy"))
+    check("nobody frames the sign-in's pages, and they load no plug-ins", all(w in page["Content-Security-Policy"] for w in ("frame-ancestors 'none'", "object-src 'none'", "base-uri 'none'")), page["Content-Security-Policy"])
+
     # ---- nobody is at home
     shut = {"an address at home": dict(ip="192.168.1.5"), "this machine, passed on": dict(ip="127.0.0.1")}
     got = {k: req("GET", "/api/v1/hello", **v)[0] for k, v in shut.items()}

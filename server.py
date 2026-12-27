@@ -1704,6 +1704,7 @@ class Handler(webguard.Guard, SimpleHTTPRequestHandler):
             self.send_header("Content-Security-Policy", getattr(self, "_name_csp", None) or CSP)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", webguard.may_use("camera", "display-capture", "microphone"))      # hearing, gestures, looking at the screen
         if not getattr(self, "_voice_header_sent", False):
             self.send_header("X-Jarvis-Voice", VOICE_MODE.get(getattr(self, "_mode", ""), "browser"))
         super().end_headers()

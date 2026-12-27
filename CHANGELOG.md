@@ -11,6 +11,17 @@ Newest first. Up to 2.2 these notes call the assistant Jarvis, the name this pro
 
 ---
 
+## 2.4.5 — 2026-12-27
+
+From the second penetration test of the public demo. Your setup keeps working as it is.
+
+- **Pages say what they may use.** The sign-in and the Settings page can no longer ask for the camera, the microphone, the screen or your location, and the
+  hub's own page only for the first three, which hearing, gestures and looking at your screen need.
+- **Browsers remember for a year, not half a year, that your hub is reached over https**, and hear it with every answer. Only for the hub's own name: nothing
+  changes for whatever else you have under your domain.
+- The sign-in's pages refuse plug-ins in so many words.
+- Self-test **AR** covers it.
+
 ## 2.4.4 — 2026-12-27
 
 From a first penetration test of the public demo. Your setup keeps working as it is.

@@ -1345,6 +1345,13 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
             return None
 
     # -- replies
+    def end_headers(self):
+        """On every answer over https, the hub's own and errors included. A year, and this name only: `includeSubDomains` and `preload` would decide for
+        whatever else a household has under its domain, some of it plain http, and browsers keep that for a long time (2.4.5)."""
+        if getattr(self, "headers", None) is not None and self.https():
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
+        super().end_headers()
+
     def reply(self, code, body=b"", ctype="text/plain; charset=utf-8", headers=None):
         if isinstance(body, str):                       # everything this file says itself: in the household's name for its assistant
             if ctype.startswith(("text/html", "text/javascript")) and getattr(self.server, "store", None):
@@ -1358,11 +1365,10 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
-        if self.https():
-            self.send_header("Strict-Transport-Security", "max-age=15552000")
+        self.send_header("Permissions-Policy", webguard.may_use())      # the sign-in and the Settings page need none of it
         if ctype.startswith("text/html"):
             self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; "
-                             "connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+                             "connect-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         for k, v in (headers or {}).items():
             if isinstance(v, list):
                 for x in v:
