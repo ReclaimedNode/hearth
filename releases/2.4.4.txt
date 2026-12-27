@@ -1,0 +1,4 @@
+hearth-release 1
+repo hearth
+version 2.4.4
+commit 24ddf63e1b8db550c3b435d96576f9a2ce8dca89
