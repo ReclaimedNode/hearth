@@ -772,7 +772,7 @@ def check_tools(cfg):
            "network.models_lan_only is false: brains may be cloud (logged as CLOUD); the page itself stays LAN-only"
            if d.get("cloud_models_allowed") else "network.models_lan_only is not false: every brain, voice and ear must be on the LAN")
 
-SLOW_TESTS = ("E", "AF", "AK", "AR", "J", "AO", "T", "I", "G", "P", "W", "O")       # started first, so that none of them is left over at the end
+SLOW_TESTS = ("AF", "AK", "AR", "E", "J", "AO", "T", "I", "G", "P", "W", "O")       # started first, so that none of them is left over at the end
 
 
 def self_tests_at_once():
@@ -874,7 +874,7 @@ def check_self_tests():
         return "ok", str(sum(1 for ln in out.splitlines() if ln.startswith("PASS "))), took
 
     # 2.4.6: side by side. They spend most of their time waiting (for a time limit to pass, for a helper to start), not
-    # working: one after another they took 7 minutes on two processors, together a minute and a half. Slowest first.
+    # working: one after another they took 7 minutes on two processors, together a minute and a quarter. Slowest first.
     crowd = self_tests_at_once()
     order = tests if crowd == 1 else sorted(tests, key=lambda t: SLOW_TESTS.index(letters[t]) if letters[t] in SLOW_TESTS else len(SLOW_TESTS))
     began, results = time.time(), {}

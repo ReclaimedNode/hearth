@@ -99,7 +99,7 @@ class FakeMedia:
         self.sock.settimeout(0.05)
         self.addr = self.sock.getsockname()
         self.got, self.last_rx, self.first_samples, self.pts, self.dropped = 0, 0.0, [], set(), 0
-        self.seq = 0
+        self.seq, self.listened = 0, 0
         self.done = False
         threading.Thread(target=self._rx, daemon=True).start()
         threading.Thread(target=self._run, daemon=True).start()
@@ -137,9 +137,11 @@ class FakeMedia:
             time.sleep(0.004)
 
     def wait_jarvis(self):
-        start = self.got
-        wait(lambda: self.got > start, 20)
+        """Until Jarvis has said something this caller has not listened to yet, and is quiet again. What he said while the caller was
+        still getting ready counts (2.4.6: it didn't, and the caller sat there until Jarvis asked whether anybody was there)."""
+        wait(lambda: self.got > self.listened, 20)
         wait(lambda: time.time() - self.last_rx > 0.4, 20)
+        self.listened = self.got
 
     def _run(self):
         time.sleep(0.3)
@@ -227,7 +229,7 @@ class FakeARI(BaseHTTPRequestHandler):
             cid = p.split("/")[3]
             if cid in ARI["media"]:
                 ARI["media"][cid].done = True
-            elif cid in ARI["channels"]:
+            elif cid in ARI["channels"] or cid.startswith("in-"):          # Asterisk says so when a call that came in is over, too
                 def gone():
                     time.sleep(0.05)
                     ws_send({"type": "StasisEnd", "channel": {"id": cid}})
