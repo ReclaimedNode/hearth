@@ -772,6 +772,24 @@ def check_tools(cfg):
            "network.models_lan_only is false: brains may be cloud (logged as CLOUD); the page itself stays LAN-only"
            if d.get("cloud_models_allowed") else "network.models_lan_only is not false: every brain, voice and ear must be on the LAN")
 
+SLOW_TESTS = ("E", "AF", "AK", "AR", "J", "AO", "T", "I", "G", "P", "W", "O")       # started first, so that none of them is left over at the end
+
+
+def self_tests_at_once():
+    """How many self-tests run side by side: three for each processor, six at most; two where little memory is free (some of
+    them start a browser). JARVIS_SELF_TESTS=1 runs them one after another."""
+    want = os.environ.get("JARVIS_SELF_TESTS", "")
+    if want.isdigit() and int(want):
+        return min(int(want), 16)
+    n = min(6, 3 * (os.cpu_count() or 1))
+    try:
+        with open("/proc/meminfo", encoding="ascii") as f:
+            free = next(int(ln.split()[1]) for ln in f if ln.startswith("MemAvailable:"))
+        return min(n, 2) if free < 2 * 1024 * 1024 else n
+    except (OSError, StopIteration, ValueError, IndexError):
+        return min(n, 2)
+
+
 def check_self_tests():
     """The offline section tests (fakes for every outside part): the code paths for the tools, with nothing real touched."""
     import glob
@@ -824,41 +842,66 @@ def check_self_tests():
              "AJ": "the Studio's film maker, step by step, with a stand-in for the renderer",
              "AG": "he remembers: new lists, \"add it to that\" after a restart, \"remember that\" kept in the second brain",
              "AE": "lights that glow while Jarvis talks, and the page's personality settings"}
-    bad, counts = [], []
     # every self-test makes throwaway copies of Jarvis: give them ONE scratch folder on disk and delete it afterwards
     # (until 2026-10-31 they piled up in /tmp, which Ubuntu keeps in memory: gigabytes after a few dozen preflights)
-    import shutil
-    import tempfile
+    from concurrent.futures import ThreadPoolExecutor, as_completed
     sweep_old_test_copies()
     scratch = tempfile.mkdtemp(prefix="jarvis-preflight-", dir="/var/tmp" if os.path.isdir("/var/tmp") else None)
-    test_env = dict(os.environ, TMPDIR=scratch, TEMP=scratch, TMP=scratch)
-    for t in tests:
-        name = os.path.basename(t)[len("test_section_"):-3].upper()
-        name = f"{name} ({about[name]})" if name in about else name
+    letters = {t: os.path.basename(t)[len("test_section_"):-3].upper() for t in tests}
+    names = {t: f"{x} ({about[x]})" if x in about else x for t, x in letters.items()}
+
+    def run(t, crowd):
+        """One self-test: ("ok" | "skipped" | "bad", what to say about it, seconds)."""
+        x, t0 = letters[t], time.time()
+        if crowd == 1:
+            print(f"   … self-test {tests.index(t) + 1} of {len(tests)}: {names[t]} running", flush=True)       # (the installer's bar goes by these two lines)
+        own = tempfile.mkdtemp(prefix=x.lower() + "-", dir=scratch)             # nobody clears away another test's files
+        most = limit(300 if x.startswith(("E", "H", "J", "P")) else 120) * (2 if crowd > 1 else 1)
         try:
-            print(f"   … self-test {tests.index(t) + 1} of {len(tests)}: {name} running", flush=True)
-            t0 = time.time()
             # 1.30.1: no keyboard for a self-test. Run by hand, preflight has a terminal; a test that reached a prompt
             # (the hidden token question in AB) sat there until someone pressed Enter. No stdin and no controlling
             # terminal: a prompt now fails at once instead of waiting.
-            r = subprocess.run([sys.executable, t], cwd=ROOT, capture_output=True, text=True, env=test_env,
-                               stdin=subprocess.DEVNULL, start_new_session=True,
-                               timeout=limit(300 if name.startswith(("E", "H", "J", "P")) else 120))
-            out = r.stdout + r.stderr
-            fails = [ln[5:] for ln in out.splitlines() if ln.startswith("FAIL ")]
-            if r.returncode == 0 and "WARN skipped" in out:      # e.g. H needs a throwaway test database
-                counts.append(f"{name} skipped (no test database here; checked where one exists)")
-                print(f"   … self-test {name}: skipped (no test database)", flush=True)
-                continue
-            if r.returncode != 0 or fails:
-                bad.append(f"{name}: " + ("; ".join(f[:90] for f in fails[:5]) + (f"; and {len(fails) - 5} more" if len(fails) > 5 else "") if fails else f"exit {r.returncode} {out.strip()[-120:]}"))
-            counts.append(f"{name} {sum(1 for ln in out.splitlines() if ln.startswith('PASS '))}")
-            print(f"   … self-test {name}: {'FAIL' if r.returncode or fails else 'ok'} in {time.time() - t0:.0f}s", flush=True)
+            r = subprocess.run([sys.executable, t], cwd=ROOT, capture_output=True, text=True, env=dict(os.environ, TMPDIR=own, TEMP=own, TMP=own),
+                               stdin=subprocess.DEVNULL, start_new_session=True, timeout=most)
         except subprocess.TimeoutExpired:
-            bad.append(f"{name}: did not finish in {limit(300 if name.startswith(('E', 'H', 'J', 'P')) else 120):.0f} s")
+            return "bad", f"did not finish in {most:.0f} s", time.time() - t0
+        out, took = r.stdout + r.stderr, time.time() - t0
+        fails = [ln[5:] for ln in out.splitlines() if ln.startswith("FAIL ")]
+        if r.returncode == 0 and "WARN skipped" in out:      # e.g. H needs a throwaway test database
+            return "skipped", "skipped (no test database here; checked where one exists)", took
+        if r.returncode != 0 or fails:
+            return "bad", "; ".join(f[:90] for f in fails[:5]) + (f"; and {len(fails) - 5} more" if len(fails) > 5 else "") if fails else f"exit {r.returncode} {out.strip()[-120:]}", took
+        return "ok", str(sum(1 for ln in out.splitlines() if ln.startswith("PASS "))), took
+
+    # 2.4.6: side by side. They spend most of their time waiting (for a time limit to pass, for a helper to start), not
+    # working: one after another they took 7 minutes on two processors, together a minute and a half. Slowest first.
+    crowd = self_tests_at_once()
+    order = tests if crowd == 1 else sorted(tests, key=lambda t: SLOW_TESTS.index(letters[t]) if letters[t] in SLOW_TESTS else len(SLOW_TESTS))
+    began, results = time.time(), {}
+    print(f"   … {len(tests)} self-tests, {f'{crowd} at a time' if crowd > 1 else 'one at a time'}", flush=True)
+    pool = ThreadPoolExecutor(crowd)
+    try:
+        jobs = {pool.submit(run, t, crowd): t for t in order}
+        for job in as_completed(jobs):
+            t = jobs[job]
+            how, what, took = results[t] = job.result()
+            say = {"ok": "ok", "skipped": "skipped", "bad": "FAIL" if crowd == 1 else "not passed, will try again alone"}[how]
+            print(f"   … {f'{len(results)}/{len(tests)} ' if crowd > 1 else ''}self-test {names[t]}: {say} in {took:.0f}s", flush=True)
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+    again = []
+    if crowd > 1:             # a busy machine is no reason to call a version broken (an update is taken back for it): alone, its answer counts
+        for t in [t for t in tests if results[t][0] == "bad"]:
+            how, what, took = results[t] = run(t, 1)
+            print(f"   … self-test {names[t]} on its own: {'FAIL' if how == 'bad' else how} in {took:.0f}s", flush=True)
+            if how == "ok":
+                again.append(letters[t])
+    print(f"   … self-tests done in {time.time() - began:.0f}s", flush=True)
     shutil.rmtree(scratch, ignore_errors=True)
+    bad = [f"{names[t]}: {results[t][1]}" for t in tests if results[t][0] == "bad"]
+    counts = [f"{names[t]} {results[t][1]}" for t in tests if results[t][0] != "bad"]
     record("fail" if bad else "pass", "Offline self-tests (every tool, with stand-ins for the outside services)",
-           "; ".join(bad) if bad else "passed: " + ", ".join(counts))
+           "; ".join(bad) if bad else "passed: " + ", ".join(counts) + (f". Passed only when run alone: {', '.join(again)}" if again else ""))
 
 
 def check_family(cfg):
