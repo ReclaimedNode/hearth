@@ -1,0 +1,11 @@
+; ARI: the door Hearth drives calls through. The installer writes a random password here and into
+; config.json (telephony.asterisk.ari_password). Nobody needs to type it.
+[general]
+enabled = yes
+pretty = no
+allowed_origins =
+
+[jarvis]
+type = user
+read_only = no
+password = @ARI_PASSWORD@

@@ -1,0 +1,9 @@
+# Files earlier versions had and this one does not. An install or update deletes them from the installed copies (the hub's and each
+# person's): Python would still find an old module lying there. One path a line, inside the installed folder; code only, never data.
+bays/pocket.py
+bays/gsuite.py
+bays/video.py
+bays/teardown.py
+bays/fable.py
+bays/calls.py
+bays/call-safe-pack.example.md

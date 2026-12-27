@@ -1,0 +1,15 @@
+; SIP transport. Fill-ins come from config.json telephony.asterisk.carrier (the installer substitutes them).
+[global]
+type = global
+user_agent = Jarvis
+; keep Asterisk from answering random SIP scanners with useful errors
+endpoint_identifier_order = ip,username
+
+[transport-udp]
+type = transport
+protocol = udp
+bind = 0.0.0.0:5060
+local_net = @LOCAL_NET@
+; Public address: only when config.json carrier.external_ip is set. Leave it blank on a home connection whose
+; public IP changes: registration keeps the path open, and the carrier sends audio back to where ours came from.
+@EXTERNAL_LINES@

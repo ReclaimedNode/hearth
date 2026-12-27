@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workshop · Jarvis</title>
+<!--STAGE-KIT-->
+<!--
+  The Workshop's stage: the page inside the sandboxed frame. Written for this project.
+
+  It runs code that a model wrote, so it is given nothing: no origin, no network, no storage, no way to the page around it (the frame's
+  sandbox and the CSP in workshop_link.py see to that). The kit and three.js are put in at the marker above when the page is served, so
+  it loads nothing. All it learns arrives as a message from the desk, and all it has to say leaves the same way:
+
+    in    {type: "fable-cmd", cmd, ...}      see COMMANDS: "data" brings news of the build, the others move, light, open and measure it
+    out   {type: "fable-world", ev, ...}     ready · part, idle · error, failed, log · beat · say, ack, wait, note, new, pass · solid
+                                             · touch, drop, escape · shot, stl · and what the hands did (h...)
+  /fable/w/<id>?kind=&stage=     mute=1 no sounds · still=1 no slow turning · shot=1 the picture can be read back · lobby=card the desk explains the empty bench itself
+-->
+<style>
+  :root {
+    color-scheme: dark;
+    --panel: #12161a; --text: #f3f1ea; --soft: #a9b0b6; --good: #34d399; --bad: #ff6b5d;
+    --over-model: #0d1115eb;                          /* panels that stand on the model itself let a little of it through */
+    font: 14px/1.4 system-ui, "Segoe UI", Inter, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  /* a grid over the model: what it is at the top left, the steps under it at the bottom, the source picture on the right below the desk's own buttons */
+  body {
+    height: 100vh; overflow: hidden; padding: 20px 22px 22px; background: #0b0d10; color: var(--text);
+    display: grid; gap: 14px; grid-template: "what what picture" auto "steps . picture" 1fr / 300px 1fr 210px;
+  }
+  main, main canvas { position: fixed; inset: 0; width: 100%; height: 100%; outline: none; }
+  header, #steps, #source, #show { z-index: 1; }
+  .panel { background: var(--panel); border-radius: 12px; box-shadow: 0 10px 30px #00000073; }
+  button { cursor: pointer; color: inherit; background: #2a3138; border: none; border-radius: 8px; padding: .55em .8em; font-family: inherit; font-size: 1em; font-weight: 600; line-height: 1; }
+  button:hover { background: #38424b; }
+  button:focus-visible { outline: 2px solid var(--good); outline-offset: 2px; }
+
+  /* what this is, who builds it, how long it has taken */
+  header { grid-area: what; justify-self: start; max-width: 560px; pointer-events: none; }
+  h1 { font-size: 1.6rem; font-weight: 640; line-height: 1.25; text-shadow: 0 1px 3px #000a; }
+  h1:not(:empty) { margin-bottom: 8px; }
+  #facts { width: max-content; display: flex; gap: 18px; padding: 8px 13px; font-size: .93rem; font-variant-numeric: tabular-nums; }
+  #builder { font-weight: 600; }
+  #builder::before { content: "●"; margin-right: .6em; color: var(--good); animation: breathe 1.1s ease-in-out infinite alternate; }
+  .live #builder::before, .error #builder::before { animation: none; }
+  .error #builder::before { color: var(--bad); }
+
+  /* the parts, as they are made. The mark in front of each: a turning arc, a tick, or an exclamation mark */
+  #steps, #show { grid-area: steps; align-self: end; transition: opacity .45s; }
+  #steps { padding: 13px 14px 12px; }
+  #steps h2 { display: grid; grid-template-columns: 1fr auto; align-items: center; margin-bottom: 8px; font-size: 1rem; font-weight: 650; }
+  #steps ul { padding: 0; list-style: none; max-height: 42vh; overflow-y: auto; scrollbar-width: none; }
+  #steps li { display: grid; grid-template-columns: 1.15em 1fr; gap: 0 .65em; padding: 4px 0; color: #dfe3e6; animation: arrive .28s ease-out; }
+  #steps li::before { content: "✓"; height: 1.15em; margin-top: .12em; border-radius: 1em; background: var(--good); color: #06241a; font-weight: 800; font-size: .95em; line-height: 1.15; text-align: center; }
+  #steps li.making::before { content: ""; background: conic-gradient(var(--good) 75%, #0000 0); mask: radial-gradient(closest-side, #0000 70%, #000 74%); animation: turn .8s linear infinite; }
+  #steps li.broken::before { content: "!"; background: var(--bad); color: #2a0b08; }
+  #steps li.broken::after { content: "Being repaired"; grid-column: 2; color: var(--soft); font-size: .86em; }
+  #thoughts { padding: 9px 11px; margin-bottom: 8px; background: #1a1f24; border-radius: 9px; color: #cfd5da; font-size: .93rem; }
+  #thoughts strong { font-weight: 600; color: var(--soft); }
+  #thoughts:not(.over) strong { animation: breathe 1s ease-in-out infinite alternate; }
+  #thoughts div { max-height: 4lh; overflow: hidden; display: flex; align-items: end; }       /* the newest words are the ones to read, so the start is cut off */
+  #show { justify-self: start; background: var(--panel); }
+
+  /* the picture it is made from */
+  #source { grid-area: picture; align-self: start; margin-top: 54px; padding: 10px; transition: opacity .45s; }
+  #source figcaption { padding: 0 2px 8px; color: var(--soft); font-weight: 600; }
+  #source img { width: 100%; vertical-align: top; border-radius: 7px; }
+
+  .line { position: fixed; z-index: 1; left: 0; right: 0; width: fit-content; margin: 0 auto; opacity: 0; transition: opacity .45s; pointer-events: none; }
+  .line.on { opacity: 1; }
+  #hint { top: 22px; padding: 9px 14px; color: #dfe3e6; }
+  #caption { bottom: 150px; max-width: min(76vw, 41em); padding: .6em .9em; font-size: 1.43rem; font-weight: 500; text-align: center; }
+  #trouble { position: fixed; inset: 0; margin: auto; width: fit-content; height: fit-content; padding: 40px; color: var(--soft); font-size: 1.15rem; text-align: center; }
+
+  /* the empty bench has no steps yet. A model that is pulled apart gets the room for itself: its pieces and their names need it */
+  .empty :is(#steps, #show, #facts) { display: none; }
+  .apart :is(#steps, #show, #source, #hint) { opacity: 0; pointer-events: none; }
+  .dropping::after { content: ""; position: fixed; inset: 14px; z-index: 2; border: 2px dashed var(--good); border-radius: 18px; pointer-events: none; }
+
+  /* The kit puts these over the model and moves them itself (kit-core.js: addLabel, showCard, tickPower): a name with a line to its piece, ... */
+  .wk-callout { position: absolute; inset: 0 auto auto 0; height: 32px; padding: 0 12px; border: 1px solid #ffffff2b; border-radius: 8px; background: var(--over-model); font-size: 15px; font-weight: 600; line-height: 30px; white-space: nowrap; will-change: transform; transition: opacity .25s; }
+  /* ... a card about the piece in somebody's hand, ... */
+  .wk-card { position: absolute; inset: auto 0 112px; width: fit-content; max-width: min(62vw, 54rem); margin: 0 auto; padding: 14px 22px; border: 1px solid #ffffff24; border-radius: 14px; background: var(--over-model); opacity: 0; translate: 0 10px; transition: opacity .3s, translate .3s; }
+  .wk-card.show { opacity: 1; translate: none; }
+  .wk-card > * { display: block; font-size: 1.35rem; font-weight: 500; }
+  .wk-card > b { font-size: 1.07rem; font-weight: 650; color: var(--good); }
+  /* ... and the lever of a build that runs. The kit sets how tall it is, and lifts the filling (i), the handle (u) and the sign beside it */
+  .wk-lever { position: absolute; inset: 0 auto auto 0; width: 170px; opacity: 0; will-change: transform; transition: opacity .35s; }
+  .wk-lever.show { opacity: 1; }
+  .wk-lever > div { position: absolute; border: 1px solid #ffffff2b; background: var(--over-model); }
+  .wk-lever > .wk-lever-t { height: 100%; width: 16px; border-radius: 8px; }
+  .wk-lever-t > * { position: absolute; }
+  .wk-lever-t i { inset: auto 3px 0; border-radius: 5px; background: var(--good); }
+  .wk-lever-t u { inset: auto -7px auto -7px; height: 6px; translate: 0 50%; border-radius: 3px; background: var(--text); transition: height .15s; }
+  .wk-lever.grip u { height: 10px; }
+  .wk-lever > .wk-lever-r { left: 36px; translate: 0 50%; padding: 6px 12px; border-radius: 10px; white-space: nowrap; }
+  .wk-lever-r > * { display: block; color: var(--soft); font-weight: 600; }
+  .wk-lever-r b { color: var(--text); font-size: 1.6rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+
+  @keyframes breathe { to { opacity: .3; } }
+  @keyframes turn { to { transform: rotate(1turn); } }
+  @keyframes arrive { from { opacity: 0; transform: translateY(5px); } }
+  @media (max-width: 760px) {
+    body { padding: 14px; grid-template-columns: 210px 1fr 110px; }
+    header { max-width: calc(100vw - 220px); } h1 { font-size: 1.2rem; } #facts { gap: 10px; padding: 7px 10px; font-size: .86rem; }
+    #steps ul { max-height: 20vh; } #source { margin-top: 100px; padding: 7px; } #hint { top: 124px; } #caption { top: 170px; bottom: auto; font-size: 1.2rem; }
+    #caption, .wk-card { max-width: calc(100vw - 28px); } .wk-card > * { font-size: 1.15rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; } }
+</style>
+</head>
+<body class="building">
+<main id="model"></main>
+<header><h1 id="title"></h1><div id="facts" class="panel"><span id="builder">Jarvis</span><span id="clock">0:00</span><span id="tokens">0 tokens</span></div></header>
+<figure id="source" class="panel" hidden><figcaption></figcaption><img alt=""></figure>
+<section id="steps" class="panel"><h2><span id="doing">Building</span><button type="button" id="hide">Hide</button></h2><div id="thoughts" hidden><strong></strong><div><span></span></div></div><ul></ul></section>
+<button type="button" id="show" hidden>Show the steps</button>
+<div id="hint" class="panel line"></div>
+<div id="caption" class="panel line"></div>
+<div id="trouble" hidden></div>
+
+<script type="module">
+const { createWorld, THREE } = window.__WORKSHOP_KIT;
+const asked = new URLSearchParams(location.search), on = (flag) => asked.get(flag) === "1";
+const at = (selector) => document.querySelector(selector), look = document.body.classList;
+const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+// "*": this page has no origin, and cannot know the desk's. Nothing that goes out is a secret.
+const tell = (ev, what) => { if (parent !== window) parent.postMessage({ type: "fable-world", ev, ...what }, "*"); };
+const short = (e, most) => String(e?.message || e).slice(0, most);
+addEventListener("error", (e) => tell("log", { text: `error at ${e.lineno}:${e.colno}: ${short(e.error || e.message, 300)}` }));
+addEventListener("unhandledrejection", (e) => tell("log", { text: `a promise failed: ${short(e.reason, 300)}` }));
+
+/* ---------------------------------------------------------------- the build, as far as this page knows it */
+const build = {
+  kind: asked.get("kind") || "world", status: "building",
+  seen: 0,                                            // the number of the newest part that came in
+  made: 0,                                            // how many parts have run
+  picture: 0,                                         // which version of the source picture is here
+  rising: false,                                      // it is shown as a hologram until its last part is in
+  roofOpened: false,
+  get fromPicture() { return this.kind === "plan" || this.kind === "bench"; },
+  get finished() { return this.status === "live"; },
+};
+const explaining = build.kind === "explain", quiet = on("mute");
+
+/* ---------------------------------------------------------------- parts that fail */
+const complaints = new Set();
+/** A part threw, now or later in its animation. The server asks the brain for a repair, so it is told once and not sixty times a second. */
+function failed(name, error, where = "run") {
+  const message = short(error, 400), key = `${name}\n${message}`;
+  if (complaints.has(key)) return;
+  complaints.add(key);
+  if (name === "@stage") { tell("log", { text: `the stage, ${where}: ${message} ${String(error?.stack || "").split("\n", 4).slice(1).join(" | ").slice(0, 300)}` }); return; }
+  steps.set(name, "broken");
+  tell("error", { name, message, where });
+}
+
+/* ---------------------------------------------------------------- the list of steps */
+const steps = {
+  rows: new Map(), list: at("#steps ul"),
+  set(name, state, label) {
+    let row = this.rows.get(name);
+    if (!row) { row = document.createElement("li"); row.textContent = name; this.rows.set(name, row); this.list.append(row); }
+    if (label) row.textContent = label;
+    row.className = state;
+    this.list.scrollTop = this.list.scrollHeight;
+  },
+  drop(name) { this.rows.get(name)?.remove(); this.rows.delete(name); },
+  show(yes) { at("#steps").hidden = !yes; at("#show").hidden = yes; },
+};
+at("#hide").onclick = () => steps.show(false);
+at("#show").onclick = () => steps.show(true);
+
+function trouble(text) { at("#trouble").textContent = text; at("#trouble").hidden = false; }
+function line(id, text) { const box = at(id); if (text) box.textContent = text; box.classList.toggle("on", !!text); }
+
+/* ---------------------------------------------------------------- the model */
+let W;
+try {
+  W = createWorld(at("#model"), { stage: asked.get("stage") || (build.kind === "studio" ? "studio" : "world"), mute: quiet, preserve: on("shot"), noIdleOrbit: on("still"), onError: failed, onHand: tell });
+} catch (e) {
+  trouble(`3D graphics don't work in this browser. ${short(e, 200)}`);
+  tell("failed", { message: short(e, 400) });
+  throw e;                                            // nothing below makes sense without it
+}
+if (on("still")) W.controls.autoRotate = false;
+W._onApart = (apart) => look.toggle("apart", !!apart);
+// a name that stands alone beside the model keeps clear of the list. The kit asks for every frame; measuring twice a second is enough
+let edge = 0, measured = -Infinity;
+W._leftClear = () => {
+  if (performance.now() - measured > 400) {
+    measured = performance.now();
+    const box = at("#steps").getBoundingClientRect();
+    edge = box.width && !look.contains("apart") ? box.right + 12 : 0;
+  }
+  return edge;
+};
+/** A floor plan is shown with its roof off: the rooms are what it is about. */
+async function openRoof(wait) {
+  if (build.kind !== "plan" || build.roofOpened) return;
+  build.roofOpened = true;
+  await later(wait);
+  W._roof(false);
+}
+
+/* ---------------------------------------------------------------- making it: one part after the other, in the order they were written */
+const PATIENCE = 9000;                                // ms a part may take. After that the next one has its turn, and this one goes to repair
+const PartCode = (async () => {}).constructor;
+
+const works = {
+  waiting: [], running: false,
+  add(item) { this.waiting.push(item); },
+  get idle() { return !this.running && !this.waiting.length; },
+  async run() {
+    if (this.running || !this.waiting.length) return;
+    this.running = true;
+    let touched = false;                              // the kit does not judge how fast it draws while parts are being made
+    for (let item; (item = this.waiting.shift());) {
+      const making = item.op === "part";
+      if (!making && item.op !== "remove") { this.pass(item); continue; }
+      if (!touched) { touched = true; W._busy(true); }
+      try { await (making ? this.make(item) : this.remove(item)); } catch (e) { failed(item.name, e); }
+    }
+    this.running = false;
+    if (touched) W._busy(false, build.finished);
+    tell("idle", { built: build.made });
+    if (build.finished && !build.rising) openRoof(W.holo ? 1400 : 300);
+  },
+  /** Something to say, in between: that is for the desk. It keeps its place in the queue, so it is said when it is true. */
+  pass({ op, n, text, kind, q, edit, told, replay }) { tell(op, { n, text, kind, q, edit: !!edit, told: !!told, replay: !!replay }); },
+  remove({ n, name, edit }) {
+    W.remove(name); steps.drop(name);
+    tell("part", { n, name, removed: true, edit: !!edit });
+  },
+  async make(part) {
+    const { n, name, label = name, code, edit, narrate, quick } = part;
+    if (W.has(name)) W.remove(name);                  // a part of the same name replaces the old one
+    W._edit = !!edit;                                 // only a later change may move the camera back to fit it in
+    const run = new PartCode("THREE", "W", `"use strict";\n${code}`);
+    let bell;
+    const tooLong = new Promise((_, no) => { bell = setTimeout(() => no(new Error(`this part took longer than ${PATIENCE / 1000} seconds to run`)), PATIENCE); });
+    try { await Promise.race([run(THREE, W._facade(name)), tooLong]); } finally { clearTimeout(bell); }
+    build.made++;
+    steps.set(name, "", label);
+    if (build.fromPicture && source.there) later(900).then(() => source.show(true));      // it lay on the bench so far; now the model stands there
+    if (!quiet && !explaining && !quick) W.tone([523, 587, 659, 784, 880][build.made % 5], 0.16, 0.022);
+    tell("part", { n, name, label, edit: !!edit });
+    if (explaining && narrate) await lesson.step(n, narrate);
+  },
+};
+
+/** An explanation waits after each part until the desk has said the sentence that goes with it, or until there was time enough to read it. */
+const lesson = {
+  next: null,
+  step(n, text) {
+    line("#caption", text);
+    tell("beat", { n, text });
+    return new Promise((ok) => {
+      const enough = setTimeout(() => this.go(), 2200 + 80 * text.length);
+      this.next = () => { clearTimeout(enough); this.next = null; ok(); };
+    });
+  },
+  go() { this.next?.(); later(1200).then(() => { if (!this.next) line("#caption", ""); }); },
+};
+
+/* ---------------------------------------------------------------- the picture it is made from */
+const source = {
+  box: at("#source"), there: false,
+  show(yes) { this.box.hidden = !yes; },
+  put(jpeg, label, replay) {
+    const url = `data:image/jpeg;base64,${jpeg}`;
+    this.there = true;
+    this.box.querySelector("img").src = url;
+    this.box.querySelector("figcaption").textContent = label || "Your sketch";
+    if (!build.fromPicture || build.made || replay) return this.show(true);
+    W._reference(url);                                // it lies on the bench, and the model rises out of it as light
+    if (!build.rising) { build.rising = true; W._holo(true, { flash: false }); }
+    return undefined;
+  },
+  take() { this.there = false; W._reference(null); this.show(false); },
+};
+/** Every part is in: the light turns into the real materials. */
+async function solidify() {
+  build.rising = false;
+  while (!works.idle) await later(200);
+  await later(700);
+  W._holo(false);
+  tell("solid");
+  openRoof(900);
+}
+
+/* ---------------------------------------------------------------- time and tokens */
+const clock = {
+  began: performance.now(), took: null,
+  set({ elapsed, built }) { if (elapsed !== undefined && this.took === null) this.began = performance.now() - elapsed * 1000; this.took = built ?? null; },
+  draw() { const s = Math.floor(this.took ?? (performance.now() - this.began) / 1000); at("#clock").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; },
+};
+setInterval(() => clock.draw(), 250);
+function facts(d) {
+  if (d.brain_label) at("#builder").textContent = d.brain_label;
+  if (d.showpiece) {                                  // made by hand: there is no time and there are no tokens to show
+    at("#builder").textContent = d.showpiece_label || "Made by hand";
+    at("#clock").hidden = at("#tokens").hidden = true;
+  } else if (d.stats) {
+    clock.set(d.stats);
+    const { out } = d.stats;
+    if (out !== undefined) at("#tokens").textContent = `${out < 1000 ? out : `${(out / 1000).toFixed(1)}K`} tokens`;
+  }
+}
+function thoughts(d) {
+  const box = at("#thoughts"), text = (d.thinking || "").replace(/\s+/g, " ").trim(), title = box.querySelector("strong");
+  if (text) {
+    box.hidden = false; box.classList.remove("over");
+    title.textContent = "Thinking"; box.querySelector("span").textContent = text.slice(-260);
+  } else if (!box.hidden && !box.classList.contains("over") && (d.parts?.length || d.status === "live")) {
+    box.classList.add("over");
+    title.textContent = d.think_secs ? `Thought about it for ${Math.round(d.think_secs)} seconds` : "Thought about it";
+  }
+}
+
+/* ---------------------------------------------------------------- news from the server, several times a second */
+const DOING = { live: "Built", error: "Stopped", editing: "Changing" };
+let hinted = false;
+
+function news(d) {
+  if (!d) return;
+  if (d.error) { if (!steps.rows.size) trouble(d.error); return; }
+  if (d.kind) build.kind = d.kind;                    // the bench learns what it is building once the picture was looked at
+  if (d.title) { at("#title").textContent = d.title; document.title = `${d.title} · Jarvis`; }
+  facts(d);
+
+  if ((d.sketch_v ?? build.picture) !== build.picture) {
+    build.picture = d.sketch_v;
+    if (d.sketch) source.put(d.sketch, d.sketch_label, d.replay); else source.take();
+  }
+  const empty = d.status === "waiting" || d.status === "looking";
+  look.toggle("empty", empty);
+  if (empty) {
+    if (!d.title) at("#title").textContent = "The workshop";
+    line("#hint", d.status === "waiting" && asked.get("lobby") !== "card" ? d.hint : "");
+    hinted = false;
+  }
+  thoughts(d);
+
+  for (const item of d.parts || []) {
+    if (item.n <= build.seen) continue;
+    build.seen = item.n;
+    if (item.op === "part") steps.set(item.name, "making", item.label);
+    works.add({ ...item, replay: d.replay });
+  }
+  if (d.writing?.name && !steps.rows.has(d.writing.name)) steps.set(d.writing.name, "making", d.writing.label);
+  works.run();
+  if (d.status && d.status !== build.status) turnedInto(d.status, d);
+}
+
+function turnedInto(status, { hint, message }) {
+  look.replace(build.status, status) || look.add(status);
+  build.status = status;
+  at("#doing").textContent = DOING[status] || "Building";
+  if (status === "building") line("#hint", "");
+  if (status === "error" && !steps.rows.size) trouble(message || "The build stopped.");
+  if (status !== "live") return;
+  if (works.idle) W._busy(false, true);               // otherwise works.run() says so when the last part is in
+  if (build.rising) solidify();
+  if (hint && !hinted) { hinted = true; line("#hint", hint); later(14000).then(() => { if (hinted) line("#hint", ""); }); }
+}
+
+/* ---------------------------------------------------------------- what the desk may ask for */
+const yes = (m) => m.value !== false, number = (v, otherwise = 0) => Number(v) || otherwise;
+function base64(bytes) {                              // in pieces: a call takes only so many arguments
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(text);
+}
+const COMMANDS = {
+  data: (m) => news(m.d),
+  beatDone: () => lesson.go(),
+  voice: (m) => { W.env.voiceIn = number(m.value); },
+  keepout: (m) => W._keepout(m.rect),                 // where the orb stands: no name goes under it
+  steps: (m) => steps.show(yes(m)),
+  // light, weather, and how the model is shown
+  time: (m) => W.time(m.value, m.secs ?? 4.5), weather: (m) => W.weather(m.value), mood: (m) => W._mood(m.value),
+  holo: (m) => { build.rising = false; W._holo(yes(m)); }, labels: (m) => W._labels(yes(m)), roof: (m) => W._roof(yes(m)), explode: (m) => W.explode(m.value ?? 1),
+  look: (m) => W._look(m), view: (m) => W._view(m), beautyView: (m) => W._beautyView(m), fx: (m) => W._fx(m),
+  // pictures and files of it
+  snapshot: (m) => {
+    const url = m.beauty ? W._beauty(m) : W.snapshot(m.width || 1280);
+    tell("shot", { image: url.slice(url.indexOf(",") + 1), stats: W._stats(), beauty: !!m.beauty, apart: W.exploded > 0.2, thumb: !!m.thumb });
+  },
+  stl: () => tell("stl", { files: W.exportSTL().map(({ name, bytes }) => ({ name, data: base64(bytes) })) }),
+  // a build that runs
+  power: (m) => { const level = W._power(m); if (m.tell) tell("hpower", { has: level >= 0, level: Math.max(0, level), said: m.tell }); },
+  flow: (m) => W._flow(m.on !== false), psound: (m) => W._sound(m.on !== false),
+  soundprobe: async (m) => tell("hsound", await W._soundProbe(m.speed)),
+  // hands. The camera is read on the desk; what comes here are points and distances, never a picture
+  hand: (m) => W._hands(m), handsOff: () => W._handsOff(), gest: (m) => W._gest(m), hgrab: (m) => W._grab(m.on !== false, m.hand), hshow: (m) => W._show(m.label), hhome: () => W._home(), hsize: (m) => W._size(m),
+  orbit: (m) => W._orbitBy(number(m.dx), number(m.dy), !!m.end), zoomBy: (m) => W._zoomBy(number(m.k, 1)), apart: (m) => W._apart({ begin: !!m.begin, rel: number(m.rel), end: !!m.end }),
+  hreset: () => W._handReset(), hwhat: () => tell("hwhat", W._what()), hstate: (m) => tell("hstate", W._handState(!!m.full)),
+};
+addEventListener("message", ({ source: from, data }) => {
+  if (from !== parent || data?.type !== "fable-cmd") return;          // a part could post messages to its own window too
+  if (Object.hasOwn(COMMANDS, data.cmd)) COMMANDS[data.cmd](data);
+});
+
+/* ---------------------------------------------------------------- what somebody does here */
+let lastTouch = -Infinity;
+function touch() {                                    // the desk keeps a finished picture away while somebody is turning the model
+  if (performance.now() - lastTouch < 1500) return;
+  lastTouch = performance.now();
+  tell("touch");
+}
+for (const what of ["pointerdown", "wheel"]) addEventListener(what, touch, { passive: true });
+addEventListener("keydown", (e) => { if (e.key === "Escape") tell("escape"); });
+
+const LONGEST = 3200;                                 // px, the long side of a picture for the bench
+async function hand(file) {
+  try {
+    const picture = await createImageBitmap(file), scale = Math.min(1, LONGEST / Math.max(picture.width, picture.height)), paper = document.createElement("canvas"), g = paper.getContext("2d");
+    paper.width = Math.round(picture.width * scale); paper.height = Math.round(picture.height * scale);
+    g.fillStyle = "white"; g.fillRect(0, 0, paper.width, paper.height);             // a see-through logo would turn black as a JPEG
+    g.drawImage(picture, 0, 0, paper.width, paper.height);
+    tell("drop", { image: paper.toDataURL("image/jpeg", 0.9).split(",")[1] });
+  } catch (e) { tell("log", { text: `that picture cannot be read: ${short(e, 200)}` }); }
+}
+const imageIn = (list) => [...(list || [])].find((item) => item.type.startsWith("image/"));
+addEventListener("dragover", (e) => { e.preventDefault(); look.add("dropping"); });
+addEventListener("dragleave", () => look.remove("dropping"));
+addEventListener("drop", (e) => { e.preventDefault(); look.remove("dropping"); const file = imageIn(e.dataTransfer?.files); if (file) hand(file); });
+addEventListener("paste", (e) => { const item = imageIn(e.clipboardData?.items); if (item) { e.preventDefault(); hand(item.getAsFile()); } });
+
+tell("ready", { after: build.seen });
+</script>
+</body>
+</html>

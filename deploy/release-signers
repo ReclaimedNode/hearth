@@ -1,0 +1,5 @@
+# Who may sign Hearth releases (deploy/release_check.py). One line per key, in ssh's allowed_signers format:
+#   hearth-release namespaces="hearth-release" ssh-ed25519 AAAA... comment
+# Copied ONCE into /etc/hearth/allowed_signers by: sudo ./deploy/install.sh --signed-updates
+# After that, changing this file changes nothing on a hub; only root can (sudo ./deploy/install.sh --signed-updates --replace-signers).
+hearth-release namespaces="hearth-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIhtWYMLXvp5h+f7NPNiDOA/AdnCgMBpEcIXgljm/qv1 hearth-release

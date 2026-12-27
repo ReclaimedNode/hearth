@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workshop · Jarvis</title>
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #0b0d10; color: #a9b0b6; font: 16px/1.5 -apple-system, "Segoe UI", sans-serif; }
+  #stage { position: fixed; inset: 0; }
+  #stage p { padding: 40px; margin: 0; }
+</style>
+</head>
+<body>
+<main id="stage"></main>
+<script type="module">
+// One Workshop build in its own window, on the same sandboxed stage as the desk's. Written for this project (2.0.0).
+//   ?id=<id> (none: the newest) · &mute=1 silent · &still=1 no slow turning · &do=time:night,explode:1 once it is built
+import { mount } from "/v8/stage-host.js";
+const ask = new URLSearchParams(location.search), id = ask.get("id") || "", isPage = id.startsWith("p");
+const where = !id ? "/fable/latest" : isPage ? `/fable/page/${id}/poll?after=999999999` : `/fable/world/${id}/poll?after=999999`;
+const stage = document.getElementById("stage");
+const build = await fetch(where, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+
+if (!build || build.error) {
+  stage.appendChild(document.createElement("p")).textContent = (build && build.error) || "There is nothing to open yet.";
+} else {
+  let todo = (ask.get("do") || "").split(",").filter(Boolean).map((t) => t.split(":"));
+  const on = (flag) => ask.get(flag) === "1";
+  const host = mount(stage, { id: build.id, kind: isPage ? "page" : build.kind, stage: build.stage }, {
+    mute: on("mute"), shot: on("shot"), still: on("still"),
+    onEvent(event, news) {
+      if (event === "data" && news.title) document.title = `${news.title} · Jarvis`;
+      if (event === "escape") window.close();
+      if (event === "idle" && news.built > 0) { for (const [cmd, v] of todo) host.cmd(cmd, { value: v !== "" && !isNaN(v) ? Number(v) : v, secs: 0 }); todo = []; }
+    },
+  });
+  window.__host = host;
+}
+</script>
+</body>
+</html>

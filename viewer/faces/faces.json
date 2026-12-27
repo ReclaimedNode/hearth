@@ -1,0 +1,114 @@
+[
+ {
+  "id": "glass-man",
+  "name": "Glass man",
+  "voice": "man",
+  "mouth": [
+   0.502,
+   0.663
+  ],
+  "eyes": [
+   0.348,
+   0.641,
+   0.421
+  ]
+ },
+ {
+  "id": "blue-man",
+  "name": "Blue man",
+  "voice": "man",
+  "mouth": [
+   0.496,
+   0.59
+  ],
+  "eyes": [
+   0.375,
+   0.624,
+   0.398
+  ]
+ },
+ {
+  "id": "circuit-man",
+  "name": "Circuit man",
+  "voice": "man",
+  "mouth": [
+   0.498,
+   0.593
+  ],
+  "eyes": [
+   0.376,
+   0.612,
+   0.396
+  ]
+ },
+ {
+  "id": "terminal-man",
+  "name": "Terminal man",
+  "voice": "man",
+  "mouth": [
+   0.493,
+   0.592
+  ],
+  "eyes": [
+   0.371,
+   0.617,
+   0.393
+  ]
+ },
+ {
+  "id": "glass-woman",
+  "name": "Glass woman",
+  "voice": "woman",
+  "mouth": [
+   0.497,
+   0.591
+  ],
+  "eyes": [
+   0.367,
+   0.621,
+   0.393
+  ]
+ },
+ {
+  "id": "blue-woman",
+  "name": "Blue woman",
+  "voice": "woman",
+  "mouth": [
+   0.502,
+   0.597
+  ],
+  "eyes": [
+   0.373,
+   0.63,
+   0.406
+  ]
+ },
+ {
+  "id": "circuit-woman",
+  "name": "Circuit woman",
+  "voice": "woman",
+  "mouth": [
+   0.499,
+   0.595
+  ],
+  "eyes": [
+   0.375,
+   0.62,
+   0.404
+  ]
+ },
+ {
+  "id": "terminal-woman",
+  "name": "Terminal woman",
+  "voice": "woman",
+  "mouth": [
+   0.499,
+   0.593
+  ],
+  "eyes": [
+   0.373,
+   0.623,
+   0.404
+  ]
+ }
+]

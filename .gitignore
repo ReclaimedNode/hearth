@@ -1,0 +1,32 @@
+# ---- Jarvis: your settings and data (never commit these)
+config.json
+config.*.json
+!deploy/config.hub.json
+accounts.json
+family.json
+data/
+logs/
+voice-cache/
+family-notes/
+.sync-trash/
+brain-index.json
+viewer/graph-data.js
+viewer/vendor/esm/
+deploy/vendor-lock.json
+*.wav
+*.mp3
+make_shareable.py
+
+# ---- Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# ---- editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

@@ -1,0 +1,18 @@
+# Third-party files served from viewer/vendor/. Downloaded ONCE; the page never fetches them from the internet.
+
+MediaPipe Tasks Vision (Apache-2.0): hand + face landmarkers, run entirely in the browser
+Source: copied from the brain-jarvis V8.1 package (viewer/vendor-holo/), itself the @mediapipe/tasks-vision release
+vision_bundle.mjs: Google usage-logging call disabled (JARVIS SHIM line at the top)
+  sha256 as received: d885630c297c0b20b1fe86096cb06291c4c8080876f27852e724f24ac603713f
+  sha256 as shipped:  f5931786acca1ba74b58159873fe094411c22539b3120ea16c0350c37a636b1c
+vision_bundle.worker.js (1.6.0): the same library as a plain script for the hand tracker's worker (viewer/v8/holo-worker.js).
+  MADE HERE from vision_bundle.mjs as shipped above (logging disabled); V8.3's own copy,
+  made from its unmodified bundle, is not used
+  938e81baa5d053b251e7426189215b842fd487b1431004a9bc24ead435cf2791  mediapipe/vision_bundle.worker.js
+wasm glue (*.js) carries V8.1's HOLO SHIM dbg() line, unchanged
+  fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1  mediapipe/hand_landmarker.task
+  64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff  mediapipe/face_landmarker.task
+  1fbb0755ecb357a14b6bb40e5517dd77a1f46be3cf38aaf37386ac25a64fd50c  mediapipe/wasm/vision_wasm_internal.js
+  8da277a733926eacd0474b8704b36742d6ec3231c57a860c5b889dff8f1df886  mediapipe/wasm/vision_wasm_internal.wasm
+  19b6b0211788b48802911a53f45bb701efa8507d5b9c5f7bbb2da59a0b935f71  mediapipe/wasm/vision_wasm_nosimd_internal.js
+  a28483cd42e74e855bf5ebdb6b40d9b66a5b49e35e95020bc97669e6822a3192  mediapipe/wasm/vision_wasm_nosimd_internal.wasm

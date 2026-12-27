@@ -1,0 +1,16 @@
+Hearth: a private household assistant you host yourself
+Copyright 2026 the project's authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE). That licence covers the parts written for this
+project: the server and its tools, the family sign-in and the Family page, the installer, updates and self-tests,
+the outside door, the phone line and texts setup, the app's API, and the documents.
+
+NOT covered by that licence:
+
+  * What is left of the packages this project started from, by Zubair Trabzada (AI Workshop, skool.com/aiworkshop). Some of the
+    server's files began as his and were changed since: osctl_link.py, hands_link.py, mcp_link.py, setup_voice.py and
+    lang_link.py; missions_link.py, reflex_link.py, team_link.py and sweep_link.py were built again after his. Whatever is his
+    in them remains his work and is included with credit. The main page, the Workshop and the other parts that came from his
+    packages up to version 2.1.3 have been written again for this project, after his design. The README's Credits section and
+    THIRD-PARTY.md say more.
+  * Bundled third-party libraries, each under its own licence, listed in THIRD-PARTY.md.

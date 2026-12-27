@@ -1,0 +1,36 @@
+; The FAMILY line: one number for everyone. Asterisk asks for the caller's personal code, the front door checks it
+; (scrypt hash + the caller's own phone + lockout, see frontdoor.py), and the call goes to that person's own Hearth
+; (its own ARI app). No Hearth ever hears a call meant for someone else, and none of them sees anyone's code.
+; Written by install-asterisk.sh from config.json + /opt/jarvis-family/family.json; don't edit by hand.
+[general]
+static = yes
+writeprotect = yes
+
+[from-trunk]
+exten => _[+0-9].,1,Goto(family-code,s,1)
+exten => s,1,Goto(family-code,s,1)
+
+[family-code]
+exten => s,1,Answer()
+ same => n,Wait(0.4)
+ same => n,Set(CALLER=${FILTER(0123456789+,${CALLERID(num)})})
+ same => n,Set(TRIES=0)
+ same => n(ask),Read(CODE,@PROMPT_CODE@,6,,1,10)
+ same => n,Set(CODE=${FILTER(0123456789,${CODE})})
+ same => n,Set(R=${CURL(http://127.0.0.1:@DOOR_PORT@/frontdoor/phone/route,caller=${CALLER}&code=${CODE}&secret=@PHONE_SECRET@)})
+ same => n,GotoIf($["${R:0:3}" = "ok "]?in)
+ same => n,GotoIf($["${R}" = "locked"]?bye)
+ same => n,Set(TRIES=$[${TRIES} + 1])
+ same => n,GotoIf($[${TRIES} >= 3]?bye)
+ same => n,Playback(@PROMPT_WRONG@)
+ same => n,Goto(ask)
+; FILTER reads a-z as a range, so a hyphen that is meant as a hyphen is written \- (1.10.1: a bare one at the end was
+; dropped, "jarvis-riley" became "jarvisriley", no such app, and everyone but the first person was hung up on).
+ same => n(in),Stasis(${FILTER(a-z0-9\-,${R:3})},in,${CALLER},verified)
+ same => n,Hangup()
+ same => n(bye),Playback(@PROMPT_BYE@)
+ same => n,Hangup()
+
+; Nothing may dial out through the dialplan: outbound calls are created by each person's Hearth (after they say yes).
+[default]
+exten => _X.,1,Hangup()

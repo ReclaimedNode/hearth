@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""A web server that slow, silent, half-sent or odd requests can't tie up (2.0.3, security audit). Standard library only.
+
+Used by the family front door (frontdoor.py) and by each person's Jarvis (server.py). Python's own ThreadingHTTPServer
+gives every connection a thread and waits for its request for as long as it takes, so a few hundred half-sent requests
+from anyone who can reach the address would stop it. Here:
+
+  * at most MAX_AT_ONCE connections are open; when they all are, the one that has kept us waiting longest makes room;
+  * a request line and its headers must arrive within HEAD_WITHIN seconds, a body within a time that fits its size;
+  * a request whose length is unclear (a chunked body, two different lengths, "+5") is refused and the connection closed.
+    What is left unread would otherwise be taken for the NEXT request on the connection, which behind a proxy that keeps
+    connections open may be somebody else's;
+  * what goes wrong before our own code is asked (a method nobody handles, a garbled request) gets a short plain answer. Python's
+    own error page, and its version in the Server header, told every visitor what runs here (2.4.4, penetration test).
+
+A server class uses Server; its handler puts Guard first and reads every body with self.take_body(n).
+"""
+import re
+import socket
+import sys
+import threading
+import time
+from http import HTTPStatus
+from http.server import ThreadingHTTPServer
+
+MAX_AT_ONCE = 256
+HEAD_WITHIN = 30                             # seconds; also how long a kept-open connection may sit unused
+BODY_WITHIN, BODY_RATE = 30, 50_000          # a body: this many seconds, and one more for every 50 KB
+ANSWER_WITHIN = 600                          # seconds one write of an answer may take (a video on slow Wi-Fi)
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128
+
+    def __init__(self, *a, **kw):
+        self.waiting, self.open_now, self.guard_lock = {}, 0, threading.Lock()      # socket -> (due, since)
+        super().__init__(*a, **kw)
+        threading.Thread(target=self._hurry, daemon=True, name="slow callers").start()
+
+    def expect(self, sock, seconds):
+        """This connection owes us something within `seconds`."""
+        now = time.monotonic()
+        with self.guard_lock:
+            self.waiting[sock] = (now + seconds, now)
+
+    def arrived(self, sock):
+        with self.guard_lock:
+            self.waiting.pop(sock, None)
+
+    @staticmethod
+    def _cut(sock):
+        try:
+            sock.shutdown(socket.SHUT_RDWR)      # wakes its thread, which then ends
+        except OSError:
+            pass
+
+    def _hurry(self):
+        while True:
+            time.sleep(1)
+            now = time.monotonic()
+            with self.guard_lock:
+                late = [s for s, (due, _) in self.waiting.items() if due < now]
+                for s in late:
+                    self.waiting.pop(s, None)
+            for s in late:
+                self._cut(s)
+
+    def process_request(self, request, client_address):
+        oldest = None
+        with self.guard_lock:
+            if self.open_now >= MAX_AT_ONCE:
+                oldest = min(self.waiting, key=lambda s: self.waiting[s][1], default=None)
+                if oldest is not None:
+                    self.waiting.pop(oldest)
+            full = self.open_now >= MAX_AT_ONCE and oldest is None
+            if not full:
+                self.open_now += 1
+        if oldest is not None:
+            self._cut(oldest)
+        if full:
+            self.shutdown_request(request)
+            return
+        self.expect(request, HEAD_WITHIN)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._over(request)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._over(request)
+
+    def _over(self, request):
+        with self.guard_lock:
+            self.waiting.pop(request, None)
+            self.open_now -= 1
+
+    def handle_error(self, request, client_address):
+        e = sys.exc_info()[1]
+        if not isinstance(e, OSError):               # a caller that went away is not worth a line
+            super().handle_error(request, client_address)
+
+
+class Guard:
+    """Before BaseHTTPRequestHandler in a handler's list of base classes."""
+
+    def version_string(self):
+        return "Hearth"                          # the Server header: no Python, no version
+
+    def send_error(self, code, message=None, explain=None):
+        """In place of Python's error page. A method nobody handles is a 405 that names the ones there are."""
+        code, more = int(code), []
+        if code == 501:
+            code = 405
+            more = [("Allow", ", ".join(m for m in ("GET", "HEAD", "POST", "PUT", "DELETE") if hasattr(self, "do_" + m)))]
+        phrase = HTTPStatus(code).phrase
+        if code in (400, 405, 414, 431, 505):    # Python's own words for these repeat what was sent
+            message = None
+        body = (explain or message or phrase).encode("utf-8", "replace")
+        self.send_response(code, phrase)
+        for k, v in more + [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"),
+                            ("X-Content-Type-Options", "nosniff"), ("Connection", "close")]:
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def handle_one_request(self):
+        self.server.expect(self.connection, HEAD_WITHIN)
+        try:
+            super().handle_one_request()
+        finally:
+            self.server.arrived(self.connection)
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        self.server.arrived(self.connection)
+        self.connection.settimeout(ANSWER_WITHIN)
+        lengths = self.headers.get_all("Content-Length") or []
+        if self.headers.get("Transfer-Encoding") is not None or len(set(lengths)) > 1 or \
+                any(not re.fullmatch(r"[0-9]{1,12}", v.strip()) for v in lengths):
+            self.close_connection = True
+            self.send_error(411 if not lengths else 400, explain="say how long the request is, once, as a plain number")
+            return False
+        return True
+
+    def body_length(self):
+        return int((self.headers.get("Content-Length") or "0").strip() or 0)
+
+    def take_body(self, n):
+        """Exactly n bytes of this request's body, or None when they did not all come in time."""
+        self.server.expect(self.connection, BODY_WITHIN + n / BODY_RATE)
+        try:
+            raw = self.rfile.read(n) if n > 0 else b""
+        except OSError:
+            raw = b""
+        finally:
+            self.server.arrived(self.connection)
+        if len(raw) != max(0, n):
+            self.close_connection = True
+            return None
+        return raw

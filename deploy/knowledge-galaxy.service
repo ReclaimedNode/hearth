@@ -1,0 +1,28 @@
+[Unit]
+Description=Your household assistant (the hub)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hearth-hub
+WorkingDirectory=/opt/knowledge-galaxy
+# Listen on the LAN; NPMPlus terminates https for jarvis.example.com and forwards here.
+Environment=KG_HOST=0.0.0.0
+Environment=KG_PORT=4700
+Environment=HF_HOME=/opt/knowledge-galaxy/.cache/huggingface
+Environment=HF_HUB_OFFLINE=1
+Environment=PYTHONUNBUFFERED=1
+ExecStartPre=/usr/bin/python3 /opt/knowledge-galaxy/build.py
+ExecStart=/usr/bin/python3 /opt/knowledge-galaxy/server.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+# (the second: a family without PostgreSQL shares its notes and limits in a file there; who may open it is set on the file)
+ReadWritePaths=/opt/knowledge-galaxy -/var/lib/hearth-family/shared
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

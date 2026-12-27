@@ -1,0 +1,267 @@
+{
+  "_about": "Hearth HUB config for a Linux VM with no models of its own: brain, voice and ears are your LAN servers. Copied to config.json by deploy/install.sh on first install only; edit it there. Every address 192.0.2.x is an example that belongs to nobody (RFC 5737): Hearth never contacts it, and the self-check says 'not set up yet' instead of failing.",
+  "mode": "network",
+  "boot_brain": "network",
+  "boot_voice": "network",
+  "boot_ears": "network",
+  "brains": {
+    "network": {
+      "label": "gpu-box (vLLM)",
+      "base_url": "http://192.0.2.230:8000/v1",
+      "model": "dsv41-flash",
+      "api_key": "none",
+      "extra_body": {
+        "reasoning_effort": "none"
+      }
+    },
+    "second": {
+      "label": "A second server: Qwen4 (via LiteLLM)",
+      "base_url": "http://192.0.2.209:4000/v1",
+      "model": "qwen",
+      "api_key": "PUT-YOUR-KEY-HERE",
+      "note": "Goes through the LiteLLM router's 'qwen' role, so a model swap on that server needs no change here. The key is LiteLLM's master key.",
+      "extra_body": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    "studio": {
+      "label": "Mac Studio DeepSeek-V4.1-Flash (via LiteLLM)",
+      "base_url": "http://192.0.2.209:4000/v1",
+      "model": "main-mac",
+      "api_key": "PUT-YOUR-KEY-HERE",
+      "extra_body": {
+        "reasoning_effort": "none"
+      },
+      "note": "The LiteLLM router's 'main-mac' role: the Mac Studio's TensorFold DeepSeek-V4.1-Flash on :8001. The key is LiteLLM's master key."
+    },
+    "claude": {
+      "label": "Claude (cloud)",
+      "api": "anthropic",
+      "base_url": "https://api.anthropic.com/v1",
+      "model": "claude-opus-5-5",
+      "api_key": "PUT-YOUR-KEY-HERE",
+      "timeout": 120
+    },
+    "fable": {
+      "label": "Claude Fable 5.2 (cloud; shares Claude's key)",
+      "api": "anthropic",
+      "base_url": "https://api.anthropic.com/v1",
+      "model": "claude-fable-5-2",
+      "api_key": "same-as:claude",
+      "timeout": 120
+    },
+    "gemma4": {
+      "label": "Gemma 4 (a local brain)",
+      "base_url": "http://192.0.2.6:8001/v1",
+      "model": "gemma4-12b",
+      "api_key": "none",
+      "note": "An example: change the address and the model name to where your Gemma 4 runs."
+    }
+  },
+  "brain_aliases": {
+    "claude": "network",
+    "cloud": "network",
+    "deepseek": "network",
+    "mac": "studio",
+    "macstudio": "studio",
+    "fable": "fable",
+    "claudefable": "fable",
+    "gemma": "gemma4",
+    "gemma4": "gemma4",
+    "gemmafour": "gemma4"
+  },
+  "profiles": {
+    "network": {
+      "label": "Network servers",
+      "voice": {
+        "kind": "mlx-audio",
+        "url": "http://192.0.2.6:8881",
+        "engine": "mlx-audio",
+        "model_id": "mlx-community/Kokoro-82M-bf16",
+        "profile": "Jarvis",
+        "voice_id": "bm_george",
+        "language": "en",
+        "extra": {
+          "lang_code": "b"
+        }
+      },
+      "hearing": {
+        "backend": "openai",
+        "url": "http://192.0.2.6:8881",
+        "model": "mlx-community/parakeet-tdt-0.6b-v2",
+        "wake_model": "mlx-community/parakeet-tdt-0.6b-v2",
+        "language": "en",
+        "note": "OFFICE-MAC's whisper-large-v3-turbo fails server-side ('Processor not found'); switch 'model' back once it is fixed there."
+      }
+    }
+  },
+  "server": {
+    "host": "0.0.0.0",
+    "port": 4700,
+    "trusted_proxies": [
+      "192.0.2.206"
+    ],
+    "public_name": "hearth.example.com"
+  },
+  "notes_dir": "notes",
+  "people": [
+    "Sam",
+    "Riley"
+  ],
+  "web": {
+    "enabled": true,
+    "searxng_url": "http://192.0.2.208:8888",
+    "max_results": 3,
+    "page_chars": 1800,
+    "import_max_pages": 150,
+    "test_url": "https://example.com/",
+    "home_location": "Springfield, IL"
+  },
+  "vision": {
+    "brains": [
+      "network",
+      "second",
+      "claude"
+    ]
+  },
+  "network": {
+    "models_lan_only": false
+  },
+  "bays": {
+    "brain": "network",
+    "person": "Sam"
+  },
+  "home_assistant": {
+    "url": "http://192.0.2.215",
+    "token": "PUT-YOUR-HA-TOKEN-HERE",
+    "notify": {
+      "Sam": "mobile_app_PUT-SAMS-PHONE",
+      "Riley": "mobile_app_PUT-RILEYS-PHONE"
+    }
+  },
+  "google": {
+    "client_id": "PUT-YOUR-GOOGLE-OAUTH-CLIENT-ID",
+    "client_secret": "PUT-YOUR-GOOGLE-OAUTH-CLIENT-SECRET",
+    "timezone": "",
+    "leads_sheet": "PUT-YOUR-LEADS-SHEET-LINK"
+  },
+  "telegram": {
+    "bot_token": "PUT-YOUR-TELEGRAM-BOT-TOKEN-HERE",
+    "person": "Sam"
+  },
+  "telephony": {
+    "provider": "retell",
+    "api_key": "PUT-YOUR-RETELL-API-KEY-HERE",
+    "from": "+1XXXXXXXXXX",
+    "callback": "+1YOURCELLNUMBER",
+    "pin": "PUT-A-4-DIGIT-PIN",
+    "agent_id": "PUT-GENERAL-AGENT-ID",
+    "agents": {
+      "booking": "PUT-BOOKING-AGENT-ID",
+      "inquiry": "PUT-INQUIRY-AGENT-ID",
+      "general": "PUT-GENERAL-AGENT-ID"
+    },
+    "asterisk": {
+      "ari_url": "http://127.0.0.1:8088",
+      "ari_user": "jarvis",
+      "ari_password": "PUT-SET-BY-INSTALLER",
+      "app": "jarvis",
+      "trunk": "trunk",
+      "dial": "PJSIP/{number}@{trunk}",
+      "number_format": "e164",
+      "caller_id": "",
+      "inbound": false,
+      "inbound_allow": [],
+      "allow_international": false,
+      "max_minutes": 10,
+      "voice_profile": "network",
+      "carrier": {
+        "server": "PUT-CARRIER-SIP-SERVER",
+        "username": "PUT-SIP-USERNAME",
+        "password": "PUT-SIP-PASSWORD",
+        "external_ip": "",
+        "local_net": "192.168.1.0/24"
+      }
+    }
+  },
+  "tools": {
+    "send": "groups"
+  },
+  "reflex": {
+    "url": "http://192.0.2.6:8002/v1",
+    "model": "qwen3-1.7b",
+    "deadline_ms": 400,
+    "judge": true,
+    "recall_hint": true,
+    "parallel": 4,
+    "log_text": false
+  },
+  "mcp": {
+    "servers": {},
+    "per_server": 12,
+    "max_exposed": 40
+  },
+  "missions": {
+    "brain": "network",
+    "opencode_bin": "opencode",
+    "timeout_s": 1500,
+    "context": 32768,
+    "parallel": true,
+    "max_running": 2,
+    "allow_cdn": true
+  },
+  "workshop": {
+    "_about": "THE WORKSHOP (1.1.0, from V8.2): 'build me a mechanical watch movement' builds a live 3D model on a sandboxed stage. No key needed: it builds on a brain from the shelf. brain: a shelf name, or empty = the brain the person is on (the pill), else the household's LAN brain. cloud_brain: the paid brain used only when sir says 'build it on Claude' (asks first; needs network.models_lan_only false and a key). vision_brain: the brain for pictures on the bench (empty = one from vision.brains). local_max_tokens / continues / temperature apply to LAN brains only. fast: Claude's fast mode (quicker, about twice the price). Setup: sudo ./deploy/install.sh --vendor.",
+    "brain": "",
+    "cloud_brain": "fable",
+    "vision_brain": "",
+    "local_max_tokens": 12000,
+    "continues": 1,
+    "temperature": 0.6,
+    "fast": false
+  },
+  "team": {
+    "_about": "THE TEAM (1.1.0, from V8.2): 'put the team on Luigi's Pizza in Toronto'. A boss brain briefs 3 to 6 specialists, each searches the web through your SearXNG (web.searxng_url) and reports, the boss decides; the report is filed as a note. boss / worker: shelf names; empty = the brain the person is on (boss) and the household's LAN brain (workers). side_by_side: how many workers ask the brain at once.",
+    "boss": "",
+    "worker": "",
+    "workers_max": 6,
+    "side_by_side": 3,
+    "searches": 2,
+    "file_note": true
+  },
+  "video": {
+    "_about": "THE STUDIO (1.1.0, from V8.2): 'make me a 20 second ad for my bakery' renders a finished video on this machine (HyperFrames + GSAP, pinned; sudo ./deploy/install.sh --with-studio). brain: who writes the script (empty = the household's LAN brain). narrate: auto = the household voice speaks every line unless sir says 'no narration'; always / never. quality: draft | looks | delivery. bed: a quiet code-made music bed. fonts: installed = only fonts on this machine (nothing is fetched); web = named Google fonts, fetched once by the renderer. home: where HyperFrames is installed if not ~/.jarvis-tools/hyperframes.",
+    "brain": "",
+    "narrate": "auto",
+    "quality": "looks",
+    "fps": 30,
+    "bed": true,
+    "fonts": "installed"
+  },
+  "app": {
+    "name": "Hearth",
+    "_about": "name: what you call your assistant (with a family, a master changes it on the Family page; without one: sudo ./deploy/setup.sh app --name). The Hearth app on your phone. /api/v1 is always on; notifications are off until setup_app.py puts your Apple push key here (deploy/sections/APP.md).",
+    "apns": {
+      "key_id": "PUT-KEY-ID",
+      "team_id": "PUT-TEAM-ID",
+      "bundle_id": "PUT-BUNDLE-ID"
+    }
+  },
+  "openai": {
+    "_about": "OPTIONAL, cloud: the Workshop's photo step only ('photograph it', floor-plan miniatures): one picture of the model goes to OpenAI's image model, a few cents each. Off without a key, and off while network.models_lan_only is not false. Nothing else in Hearth uses this key.",
+    "api_key": "PUT-YOUR-OPENAI-KEY-HERE"
+  },
+  "database": {
+    "url": "postgresql://hearth@192.0.2.206:5432/hearth",
+    "password": "PUT-YOUR-DATABASE-PASSWORD",
+    "secret_key": "PUT-GENERATED-BY-SETUP-KEYS",
+    "instance": "hub",
+    "public_url": "https://hearth.example.com",
+    "sync_seconds": 5,
+    "lease_seconds": 30,
+    "backup_dir": "data-backups",
+    "backup_keep_days": 14
+  }
+}

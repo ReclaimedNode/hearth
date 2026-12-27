@@ -1,0 +1,29 @@
+; The carrier ("trunk"). Works with registration-based SIP carriers (VoIP.ms, Telnyx credential
+; connections, Flowroute, Callcentric, ...). Hearth dials PJSIP/<number>@trunk.
+[trunk]
+type = wizard
+transport = transport-udp
+remote_hosts = @SIP_SERVER@
+sends_auth = yes
+sends_registrations = @REGISTER@
+accepts_registrations = no
+outbound_auth/username = @SIP_USERNAME@
+outbound_auth/password = @SIP_PASSWORD@
+endpoint/context = from-trunk
+endpoint/allow = !all,ulaw,alaw,g722
+; The caller ID (From) is the family number Hearth dials with, never the SIP username: carriers such as Telnyx reject
+; a call whose From isn't a number on the account (Q.850 21). The username rides the Contact header instead.
+endpoint/contact_user = @SIP_USERNAME@
+endpoint/from_domain = @SIP_SERVER@
+endpoint/direct_media = no
+endpoint/rtp_symmetric = yes
+endpoint/force_rport = yes
+endpoint/rewrite_contact = yes
+endpoint/dtmf_mode = rfc4733
+aor/qualify_frequency = 25
+registration/retry_interval = 60
+registration/forbidden_retry_interval = 300
+registration/expiration = 120
+; Only the carrier's own servers may send calls in (fill identify_by addresses in the installer prompt/config).
+endpoint/identify_by = ip,username
+identify/match = @SIP_MATCH@
