@@ -1,98 +1,160 @@
-# Hearth model sheet
+# Which model does which job
 
-Every model Hearth uses, what for, and where it runs now. To connect a new or changed model, fill in the
-**Connection** lines for that role and hand the sheet back. Keys are never written on this sheet. They are typed into
-`config.json` on the hub with `sudo ./deploy/install.sh --keys`.
+What each part of Hearth asks of a model, how small you can go, and which setting picks it. For the other pieces
+(HTTPS, Home Assistant, a phone line ...) see [`REQUIREMENTS.md`](../REQUIREMENTS.md).
 
-Status: **RUNNING** (connected and passing preflight) · **NEEDED** (a tool waits for it) · **OPTIONAL** (only if you
-want that feature) · **NOT USED** (available, Hearth doesn't need it).
+**The short version**
 
-Every local model must speak the **OpenAI-compatible API** (`/v1/chat/completions`, `/v1/models`), as vLLM, llama-server,
-oMLX, mlx-vlm and mlx-audio all do.
+- **One model is enough to start.** Chat, the house, reminders, mail and lists all run on one "brain" that can call tools.
+- **Choose one that also reads pictures**, and photos and the camera work too, with nothing more to run.
+- **Speech is separate and small.** The installer can put it on the hub itself.
+- **Two jobs need a special model:** screen takeover and reflexes. Both are optional.
+- **No hardware for a model?** A cloud key can be the brain. See [Home or cloud](#home-or-cloud).
 
----
+## Pick a setup
 
-## Brains (thinking, tools, writing)
-
-| Role | Used for | Model now | Where | Status |
-|---|---|---|---|---|
-| **Main brain** (`network`, the hub's default) | Chat, tool use, sweeps, missions, teardown write-ups, call summaries, capture | DeepSeek-V4.1-Flash (`dsv41-flash`) | gpu-box, 192.168.1.230:8000, vLLM | RUNNING |
-| **Second brain** (`second`) | Switch-to brain; vision fallback | Qwen4-35B-A3B uncensored (W8A16), LiteLLM model `qwen` | GPU-BOX-2 vLLM, through LiteLLM at 192.168.1.209:4000 | RUNNING |
-| **Mac Studio brain** (`studio`) | Switch-to brain from the hub | DeepSeek-V4.1-Flash, LiteLLM model `main-mac` | Mac Studio TensorFold :8001, through LiteLLM at 192.168.1.209:4000 | RUNNING |
-| **Cloud brain** (`claude`) | Optional switch-to brain and vision fallback | Claude Opus 5.5 (`claude-opus-5-5`) | Anthropic (cloud) | OPTIONAL: needs an Anthropic key |
-
-Needs from any brain: tool calls (function calling) and roughly 32K or more of context.
-
-### The makers (1.1.0): which brain does what
-
-| Role | Used for | Model now | Setting | Status |
-|---|---|---|---|---|
-| **Workshop builder** | Writes a 3D model as parts of three.js code; changes it; answers about it | the brain the person is on, else the main brain | `workshop.brain` (a shelf name pins one) | RUNNING once `install.sh --vendor` has run |
-| **Workshop eyes** | A picture on the bench (a product, a sketch, a floor plan) | a brain from `vision.brains` | `workshop.vision_brain` | needs a brain that sees |
-| **Workshop, paid** | "Build it on Claude" (asks first) | the `fable` brain (Claude Fable 5.2) | `workshop.cloud_brain` | OPTIONAL: an Anthropic key and cloud allowed |
-| **Workshop photos** | "Photograph it", floor-plan miniatures | OpenAI's image model | `openai.api_key` | OPTIONAL, cloud |
-| **Team boss / workers** | Plans, weighs and decides / researches and reports | the brain the person is on / the main brain | `team.boss`, `team.worker` | RUNNING |
-| **Studio writer / editor** | The script / the film's page (through OpenCode) | the main brain / `missions.brain` | `video.brain` | RUNNING once `install.sh --with-studio` has run |
-
-The Workshop is the demanding one: long, exact code in a strict format. A shelf entry can say how big its model is
-(`"context": 65536, "max_output": 16000`); without that, 32768 and 12000 are assumed. preflight builds a small model on
-the workshop's brain and reports the first-part time, the total and the parts, or says the brain struggles with it.
-
-## Senses
-
-| Role | Used for | Model now | Where | Status |
-|---|---|---|---|---|
-| **Eyes** (vision) | /see, EYES, FOCUS screen checks | the main brain (`dsv41-flash` reads images); then `second`, then `claude` | gpu-box | RUNNING |
-| **Ears** (speech to text) | Hands-free, conversation mode, Telegram voice notes, the phone line | Parakeet TDT 0.6B v2 (`mlx-community/parakeet-tdt-0.6b-v2`) | OFFICE-MAC, 192.168.1.6:8881, mlx-audio | RUNNING |
-| Ears, alternate | Fallback ears | Whisper large-v3-turbo (`mlx-community/whisper-large-v3-turbo`) | OFFICE-MAC :8881 | NOT USED (fails server-side there; Parakeet is used) |
-| **Voice** (text to speech) | Hearth speaking: page, Telegram voice notes, phone line | Kokoro-82M (`mlx-community/Kokoro-82M-bf16`), voice `bm_george` | OFFICE-MAC :8881, mlx-audio | RUNNING |
-| **Cloned voice** | Speaking in a voice cloned from a clip, or designed from words | VoiceStudio (VoxCPM2 engine) | Mac Studio only (Apple Silicon), port 3900 | OPTIONAL |
-
-## Skills that need their own model
-
-| Role | Used for | Recommended model | Where it could run | Status |
-|---|---|---|---|---|
-| **Reflex** | Catches answers that claim "done" when no tool did it; tells the brain when the notes don't cover a question; conversation mode's "was that meant for me?" | Qwen3-1.7B GGUF Q8_0 (`Qwen/Qwen3-1.7B-GGUF:Q8_0`, about 1.8 GB), served by **llama-server** (it must return logprobs) | **OFFICE-MAC** (192.168.1.6), `llama-server` on port 8002, beside the Home Assistant Gemma (8001) and the voice server (8881); about 4 GB | NEEDED |
-| **Screen takeover** ("take the wheel") | Hearth drives a paired Mac or Windows PC's screen to do a task | UI-TARS-1.5-7B 8-bit MLX (`UI-TARS-1.5-7B-8bit`, about 9 GB), one model shared by every computer | Mac Studio, **oMLX** on port 8000 (beside the Qwen 27B), pinned | RUNNING once oMLX lists it (installed Oct 30 2026); each computer also needs the small Jarvis Hands helper (Tools → Computers) |
-
-Reflex launch on OFFICE-MAC (llama.cpp is already installed there):
-```
-/opt/homebrew/bin/llama-server -hf Qwen/Qwen3-1.7B-GGUF:Q8_0 --alias qwen3-1.7b --host 0.0.0.0 --port 8002 --jinja -ngl 99 -np 4 -c 16384
-```
-`reflex.url` is `http://192.168.1.6:8002/v1`, `reflex.parallel` is 4 (one per server slot). OFFICE-MAC check
-(Oct 30 2026): 36 GB, Gemma about 10 GB, room for the reflex (about 4 GB) but not also the screen-takeover model.
-
-## Skills that reuse the models above (nothing new to run)
-
-| Skill | Uses |
-|---|---|
-| Second brain (capture, open loops, people), personality | Main brain |
-| Subscription sweep; Google tools | Main brain |
-| Missions and the Builder (through OpenCode) | Main brain (`missions.brain`); set it to a stronger coding model here if you add one |
-| Website teardowns (REA) | Main brain (write-up); REA itself is not a model |
-| Own phone line (Asterisk) | Ears + voice + main brain |
-| Telegram voice notes | Ears + voice |
-| Web search | SearXNG (192.168.1.208:8888), not a model |
-
-## Available on the network, not used by Hearth
-
-| Model | Where | Note |
+| You have | You get | Not realistic |
 |---|---|---|
-| Gemma 4 12B (`gemma4-12b`) | OFFICE-MAC :8001 | Home Assistant's Assist agent; Hearth doesn't use it |
-| minicpm-v:8b, llama3.2:3b | TrueNAS Ollama (another app's stack) | that app's models |
-| nomic-embed-text | TrueNAS Ollama | Embeddings; Hearth searches notes by keywords, so not needed |
+| A cloud key and no model hardware | Everything a brain does, paid by use | Screen takeover and reflexes: their models must run at home |
+| One 12B to 30B model at home | Chat, tools, mail, translation, calls. Photos too, if it reads pictures | The Workshop, below about 27B |
+| One 27B or larger model at home | The above, plus the Workshop, the Team, the Studio and missions | Large, detailed builds may still stop part-way |
+| A large model, and two small ones beside it | Everything, with reflexes and screen takeover | |
 
----
+Sizes are a guide, not a limit. A newer small model can beat an older large one, so try yours:
+[Check that a model is good enough](#check-that-a-model-is-good-enough).
 
-## Connection (fill in for any role you add or change)
+## Every feature and what it needs
+
+"Brain" is a language model in `config.json` → `brains`, called by its name there.
+Sizes marked * are our estimate. The others are what Hearth has recommended so far.
+
+### Everyday
+
+| Feature | The model must | Start at | Setting | Cloud can do it |
+|---|---|---|---|---|
+| Chat, notes, web answers | Follow instructions; 32K tokens of context | 12B to 30B | the brain each person is on; `boot_brain` at first | Yes |
+| The house, timers, reminders, lists, Google, chores, media requests, connected apps | Call tools reliably | 12B to 30B | the same brain | Yes |
+| Photos, the camera, the focus timer's screen check | Read images | 12B that reads pictures* | `vision.brains` | Yes |
+| Translation, mail and subscription sweeps, teardown write-ups, call summaries | Keep to a format | 12B to 30B* | `bays.brain` (one setting for all of them) | Yes |
+
+### Makers
+
+| Feature | The model must | Start at | Setting | Cloud can do it |
+|---|---|---|---|---|
+| Workshop: live 3D builds | Write long, exact code in a strict format; 12,000 tokens or more in one answer | 27B | `workshop.brain` | Yes |
+| Workshop: a picture on the bench | The same, and read images | 27B that reads pictures* | `workshop.vision_brain` | Yes |
+| Workshop: "photograph it" | Make pictures | OpenAI's image model only | `openai.api_key` | Cloud only |
+| Team: the boss | Plan, weigh reports, answer in clean JSON | 27B* | `team.boss` | Yes |
+| Team: the workers | Read web pages and report; three run at once | 12B to 30B* | `team.worker` | Yes |
+| Studio: videos | Write a script, then a web page as code | 27B* | `video.brain`; the page editor uses `missions.brain` | Yes, see the note |
+| Missions and the Builder | Work as a coding agent: many steps, tools, files | the strongest you have* | `missions.brain` | See the note |
+
+**Note on missions.** OpenCode does the work and is given your brain as an OpenAI-style server. We have not tested it with
+a Claude brain. Without OpenCode, small single-file apps and the Studio's page are written by the brain in one answer.
+
+### Speech
+
+| Feature | The model must | Start at | Setting | Cloud can do it |
+|---|---|---|---|---|
+| Voice (Hearth speaks) | Turn text into speech | Kokoro, 82M; a CPU is enough | `profiles.<name>.voice` | No, home only |
+| Ears (Hearth listens) | Turn speech into text | Whisper or Parakeet | `profiles.<name>.hearing` | No, home only |
+| A cloned voice | Copy a voice from a clip | VoiceStudio, on an Apple Silicon Mac | `profiles.<name>.voice` | No, home only |
+
+Without them, the page and the apps speak with the browser's or phone's own voice, and the apps use the phone's dictation.
+Conversation mode, Telegram voice notes and your own phone line need ears; your own phone line also needs a voice.
+
+### Special models
+
+| Feature | The model must | Start at | Setting | Cloud can do it |
+|---|---|---|---|---|
+| Screen takeover | Look at a screen and say where to click | UI-TARS-1.5-7B, about 9 GB at 8-bit | `hands` | No, home only |
+| Reflexes | Answer yes or no in about 0.4 seconds, and return logprobs | Qwen3-1.7B, about 4 GB in use | `reflex` | No, home only |
+
+Screen takeover understands two ways of answering: UI-TARS (`"format": "uitars"`) and Fara-7B (`"format": "fara"`). Another
+model that can use a computer won't work until Hearth learns its format, however good it is.
+
+### No model at all
+
+These don't ask a brain: ringing a timer or reminder once it is set, "remember that my shoe size is 8", opening a saved
+build, "pull it apart", the 3D page, hand gestures and glowing lights.
+
+## When a setting is empty
+
+| Setting | Then Hearth uses |
+|---|---|
+| `workshop.brain`, `team.boss` | the brain the person is on |
+| `team.worker`, `video.brain` | the household's brain at home: `missions.brain`, then `bays.brain`, then `boot_brain` |
+| `missions.brain` | `bays.brain`, then `boot_brain` |
+| `bays.brain` | `boot_brain` |
+| `workshop.vision_brain` | a brain from `vision.brains` |
+| `vision.brains` | the brain the person is on, whether or not it reads pictures |
+| `reflex` | nothing: Hearth carries on without it |
+
+## When a model is too small
+
+| What you see | What to do |
+|---|---|
+| It says it will do something, and nothing happens | The model or its server doesn't handle tool calls. Turn them on in the server, or use a model made for tools |
+| Answers about a photo are wrong or made up, or the server reports an error about images | Put a brain that reads pictures in `vision.brains` |
+| A Workshop build stops after a part or two | Name a stronger brain in `workshop.brain`, or tell Hearth the real size (below) |
+| Long talks lose the thread, or the server reports the context is full | Give the model more context on its server; 32K is the least |
+| Team or Studio jobs end with nothing usable | A larger brain for that one job; the others can stay |
+
+**Tell Hearth how big a model is.** Without this, the makers assume 32,768 tokens of context and 12,000 for one answer:
+
+```json
+"brains": {"big": {"label": "The big one", "base_url": "http://192.168.1.60:8000/v1", "model": "your-model",
+                   "api_key": "none", "context": 65536, "max_output": 16000}}
+```
+
+Use the numbers your server was really started with.
+
+## Home or cloud
+
+- A brain can be at home or in the cloud. A cloud brain needs `network.models_lan_only: false` **and** a key;
+  `sudo ./deploy/install.sh --model` asks and sets both.
+- Voice, ears, reflexes and screen takeover only work with servers on your own network.
+- What a cloud brain is sent: the question, the notes needed to answer it, and pictures you ask it about.
+- You can mix: a home brain for the family's day, and a cloud brain for one demanding job.
+
+## Add or change a model
+
+**Any server at home** must speak the OpenAI-style API (`/v1/models` and `/v1/chat/completions`). llama.cpp, vLLM, Ollama,
+LM Studio, oMLX and LiteLLM do.
+
+| Job | How |
+|---|---|
+| The brain | `sudo ./deploy/install.sh --model`: it lists the server's models and tries one before saving |
+| Voice on the hub | `sudo ./deploy/install.sh --with-local-voice` |
+| Ears on the hub | `sudo ./deploy/install.sh --with-local-ears` |
+| Voice or ears on another machine | `REQUIREMENTS.md`, pieces [5](../REQUIREMENTS.md#5-voice-text-to-speech-optional) and [6](../REQUIREMENTS.md#6-ears-speech-to-text-optional) |
+| Reflexes | the two steps below |
+| Screen takeover | [`TOOLS-SETUP.md`](TOOLS-SETUP.md), "Screen takeover" |
+
+**Reflexes.** Run a small model on llama.cpp's server, on any machine at home with about 4 GB to spare:
 
 ```
-Role:            (e.g. Reflex)
-Model name:      (exactly as /v1/models lists it, e.g. qwen3-1.7b)
-Base URL:        http://<ip>:<port>/v1
-Server:          vLLM / llama-server / oMLX / mlx-vlm / mlx-audio / other
-Needs a key?     yes / no   (if yes: typed into config.json on the hub, never written here)
-Supports:        tool calls [ ]   images [ ]   logprobs [ ]   audio in [ ]   audio out [ ]
-Context length:  (tokens)
-Notes:           (thinking switch, sampling, anything special)
+llama-server -hf Qwen/Qwen3-1.7B-GGUF:Q8_0 --alias qwen3-1.7b --host 0.0.0.0 --port 8002 --jinja -ngl 99 -np 4 -c 16384
 ```
+
+Then in `config.json`, with that machine's address:
+
+```json
+"reflex": {"url": "http://192.168.1.60:8002/v1", "model": "qwen3-1.7b", "parallel": 4}
+```
+
+`parallel` is the same number as `-np`.
+
+## Check that a model is good enough
+
+Run the self-check after any change. It asks your real models:
+
+```
+cd /opt/knowledge-galaxy && sudo -u hearth-hub python3 preflight.py
+```
+
+- each brain: does it answer, and does its server offer that model;
+- pictures: can it read the number on a test picture;
+- the Workshop: it builds a small model, and says how long that took or that the brain struggles.
+
+It does not grade missions, the Team or the Studio's writing. For those, try one small job and look at the result.
