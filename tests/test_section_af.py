@@ -411,12 +411,12 @@ try:
         codes = list(ex.map(guess, range(80)))
     check("eighty guesses at the same moment: no more than eight are checked", codes.count(401) <= 8 and 429 in codes, (codes.count(401), codes.count(429)))
     check("that does not keep Riley out at home", sign_in("riley") is not None)
-    t = {}
-    for who in ("quinn", "nobody"):
-        t0 = time.time()
-        for i in range(3):
+    t = {"quinn": 99.0, "nobody": 99.0}
+    for i in range(3):                       # in turns, and the quickest counts (2.4.6): something else that runs meanwhile makes a guess slower, never quicker
+        for who in t:
+            t0 = time.time()
             guess(i, who, "192.168.1.67")
-        t[who] = time.time() - t0
+            t[who] = min(t[who], time.time() - t0)
     check("a name nobody has takes as long as a real one", t["nobody"] > t["quinn"] * 0.4, t)
     for i in range(10):
         req("GET", "/api/people", ip=None, X_Forwarded_For=f"203.0.113.{i}, 192.168.1.70")

@@ -11,6 +11,20 @@ Newest first. Up to 2.2 these notes call the assistant Jarvis, the name this pro
 
 ---
 
+## 2.4.6 — 2026-12-27
+
+Installing and updating take minutes less. Your setup keeps working as it is.
+
+- **The self-tests run side by side.** They spend most of their time waiting, not working, and ran one after another: 6 minutes 47 seconds on two processors,
+  now 75. Every test still runs and no time limit was shortened. Three run for each processor, six at most, and two where less than 2 GB of memory is free.
+  `JARVIS_SELF_TESTS=1` runs them one after another, as before.
+- **A self-test that fails beside others is tried again alone**, and that answer counts: a busy machine is no reason to take an update back. One that is really
+  broken still fails.
+- **The test of the household's own phone line takes 24 seconds instead of 102.** Its pretend caller missed what the assistant said first and sat waiting for
+  more, and three pretend calls never ended. The same 78 checks.
+- The installer's bar knows how long the new way takes.
+- Self-test **Y** covers it.
+
 ## 2.4.5 — 2026-12-27
 
 From the second penetration test of the public demo. Your setup keeps working as it is.

@@ -192,11 +192,11 @@ def tail(path, offset):
 
 
 # seconds a step usually takes, measured on two processor cores; only for what this machine has not done before
-USUAL = {"Checking Python": 5, "Installing files": 1, "Building the index": 1, "Service user": 1, "Letting the": 5, "Waiting for": 2, "Checking that everything works": 280,
+USUAL = {"Checking Python": 5, "Installing files": 1, "Building the index": 1, "Service user": 1, "Letting the": 5, "Waiting for": 2, "Checking that everything works": 105,
          "ffmpeg": 35, "pdftotext": 5, "Chromium": 45, "Local voice": 120, "Local ears": 90, "Builders": 60, "The 3D libraries": 20, "The Studio": 90, "PostgreSQL": 25, "Setting up web search": 60}
 ALWAYS = ("Checking Python", "Installing files", "Building the index", "Service user", "Waiting for", "Checking that everything works")
 LAST = "Checking that everything works"
-HEAVY = {"AF": 75, "E": 78, "T": 14, "G": 9, "P": 8, "W": 8}      # the self-tests that take long; the others about LIGHT seconds
+HEAVY = {"AF": 75, "E": 24, "T": 14, "G": 9, "P": 8, "W": 8}      # the self-tests that take long; the others about LIGHT seconds
 LIGHT = 2.5
 
 
@@ -205,7 +205,8 @@ def usual(title):
 
 
 def read_log(path):
-    """-> [[title, seconds it took | None while it runs, asked something], ...], {self-test: seconds}, (the self-test that runs, how many there are, since when it runs)"""
+    """-> [[title, seconds it took | None while it runs, asked something], ...], {self-test: seconds}, (the self-test that runs, how many there are, since when it runs)
+    The last one only where they run one after another: side by side (2.4.6) the bar goes by the clock, as for any other step."""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             text, wrote = _ESC.sub("", f.read()), os.fstat(f.fileno()).st_mtime
@@ -240,7 +241,7 @@ def progress(log, before, title, t):
     old = [(n, s) for n, s, asks in before[0] if s is not None and not asks]
     if not any(n.startswith(LAST) for n, _ in old):                # the last one stopped halfway, or is from before it was written down
         old = []
-    took_ = {n: s for n, s in old}
+    took_ = {n: s for n, s in old if many or not before[2][1] or not n.startswith(LAST)}         # (self-tests one after another, last time, say nothing about side by side)
     done = [(n, s) for n, s, asks in steps if s is not None and not asks]
     plan = [n for n, _ in old] or [next((n for n, _ in done if n.startswith(k)), title if title.startswith(k) else k) for k in ALWAYS]
     past = [plan.index(n) for n in [n for n, _ in done] + [title] if n in plan]

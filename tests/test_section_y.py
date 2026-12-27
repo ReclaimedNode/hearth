@@ -292,6 +292,35 @@ check("a first installation has no earlier times and still gets a sensible bar",
 check("from red through gold to green, never past the ends", ORB.shade(0.0, 6) in (160, 196, 202, 203, 166, 167, 209) and ORB.shade(1.0, 6) in (40, 41, 46, 47, 77, 78, 83, 84)
       and all(16 <= ORB.shade(i / 50, v) <= 255 for i in range(51) for v in range(10)) and ORB.words(20) == "less than a minute left" and ORB.words(130) == "about 2 min left",
       (ORB.shade(0.0, 6), ORB.shade(1.0, 6)))
+# 2.4.6: side by side the bar goes by the clock, and an earlier run one after another is no measure for it
+_side = "== Checking that everything works\n   \u2026 10 self-tests, 6 at a time\n   \u2026 1/10 self-test A (x): ok in 20s\n"
+open(_f + "/side", "w").write(_side)
+check("self-tests side by side: the bar goes by the clock, also after an installation that ran them one after another",
+      ORB.read_log(_f + "/side")[2][1] == 0 and 0.35 < ORB.progress(ORB.read_log(_f + "/side"), ([["Checking that everything works", 400, False]], {}, ("J", 10, 0)), "Checking that everything works",
+                                                                    ORB.USUAL["Checking that everything works"] / 2)[0] < 0.65)
+_h = tempfile.mkdtemp(prefix="crowd-")
+os.mkdir(_h + "/tests")
+for _k, _body in (("good", "print('PASS fine'); print('PASS too')"), ("broken", "print('PASS one'); print('FAIL no good')"), ("skips", "print('WARN skipped')"),
+                  ("shy", "import os\nd = os.path.dirname(__file__) + '/seen'\nif not os.path.exists(d): open(d, 'w').close(); print('FAIL crowded')\nelse: print('PASS alone')")):
+    open(f"{_h}/tests/test_section_{_k}.py", "w").write(_body + "\n")
+_code = "import sys, json; sys.path.insert(0, sys.argv[1]); import preflight as P; P.ROOT = sys.argv[2]; P.check_self_tests(); print('@' + json.dumps(P.RESULTS[-1]))"
+
+
+def _crowd(n):
+    if os.path.exists(_h + "/tests/seen"):
+        os.remove(_h + "/tests/seen")
+    out = subprocess.run([sys.executable, "-c", _code, SRC, _h], capture_output=True, text=True, env=dict(os.environ, JARVIS_SELF_TESTS=str(n))).stdout
+    return out, json.loads(out.rsplit("@", 1)[-1]) if "@" in out else [None, "", ""]
+
+
+_o, _r = _crowd(4)
+check("side by side: a self-test that fails beside others gets a second try alone; a broken one still fails, and only it is named",
+      _r[0] == "fail" and "BROKEN: no good" in _r[2] and "SHY" not in _r[2] and "SHY on its own: ok" in _o and "BROKEN on its own: FAIL" in _o and "4 at a time" in _o, (_o, _r))
+os.remove(_h + "/tests/test_section_broken.py")
+_o, _r = _crowd(4)
+check("and the result says which one passed only when alone", _r[0] == "pass" and "GOOD 2" in _r[2] and "Passed only when run alone: SHY" in _r[2], (_o, _r))
+_o, _r = _crowd(1)
+check("JARVIS_SELF_TESTS=1 runs them one after another, as before", _r[0] == "fail" and "SHY: crowded" in _r[2] and "self-test 1 of 3: GOOD running" in _o and "on its own" not in _o, (_o, _r))
 ui = open(os.path.join(SRC, "deploy", "install_ui.sh"), encoding="utf-8").read()
 _n = tempfile.mkdtemp(prefix="notes-")
 open(_n + "/log", "w").write("Dec 26 07:39:36 hub python3[9]:   studio: not ready: HyperFrames isn't installed\nskipped: something you should know\n")
