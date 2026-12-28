@@ -332,6 +332,7 @@ e = d["env"]
 check("OpenCode worker: update check, models.dev fetch, LSP downloads and default plugins switched off",
       all(e.get(k) == "1" for k in ("OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_DISABLE_MODELS_FETCH", "OPENCODE_DISABLE_LSP_DOWNLOAD",
                                      "OPENCODE_DISABLE_DEFAULT_PLUGINS")), {k: v for k, v in e.items() if k.startswith("OPENCODE")})
+check("OpenCode worker: told to work in its own folder, wherever Hearth itself was started (2.4.7)", e.get("PWD") == wd, (e.get("PWD"), wd))
 check("OpenCode worker: no proxy variables, and runtime npm/bun package fetches go to a dead local port",
       not any(k in e for k in languard.PROXY_VARS) and e.get("npm_config_registry", "").startswith("http://127.0.0.1:9")
       and e.get("BUN_CONFIG_REGISTRY", "").startswith("http://127.0.0.1:9") and "OPENCODE_ENABLE_EXA" not in e)

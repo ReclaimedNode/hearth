@@ -107,7 +107,11 @@ build, "pull it apart", the 3D page, hand gestures and glowing lights.
                    "api_key": "none", "context": 65536, "max_output": 16000}}
 ```
 
-Use the numbers your server was really started with.
+Use the numbers your server was really started with. `max_output` matters most for the Workshop: Hearth tells the brain how many
+parts fit into one answer, so a larger number gives builds with more parts, if the brain can write them.
+
+**In a family**, set both on the Settings page instead: Brains, edit, "context size" and "longest answer". A family's brains come from
+there, not from `config.json`. (Needs 2.4.7; before that a family's brains lost these two numbers.)
 
 ## Home or cloud
 
