@@ -17,10 +17,13 @@ A family can say how big each of its models is. Your setup keeps working as it i
 
 - **Settings page, Brains, edit: "context size" and "longest answer".** A family's brains are kept on that page, and it forgot both numbers, also when they stood in
   `config.json`, as `deploy/MODELS.md` advised. So the Workshop, the Studio and missions took every model at home for a small one. With "longest answer" at 32000
-  instead of the usual 12000, a large model built a city of 18 parts where it had stopped at 12.
+  instead of the usual 12000, a large model built cities of 18 parts on average, where it had stopped at 12.
 - **Missions go by the size of the brain they run on**, and no longer by one number for all of them. `missions.context` counts for a brain that doesn't say.
-- Leave the boxes empty and everything is as before.
-- Self-tests **X** and **B** cover it.
+- **Missions pass on a brain's extra settings**, as the rest of Hearth does. A model with `{"reasoning_effort": "none"}` still thought out loud when it built an app,
+  and could use up its whole answer before it wrote a file.
+- A mission's worker always works in its own folder, also when Hearth was started by hand from another one.
+- Leave the two boxes empty and sizes are as before.
+- Self-tests **X**, **B** and **J** cover it.
 
 ## 2.4.6 — 2026-12-27
 

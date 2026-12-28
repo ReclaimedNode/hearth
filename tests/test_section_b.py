@@ -328,6 +328,10 @@ _lim = lambda **size: list(missions_link.opencode_config({**MCFG, "brains": {**M
 check("a mission knows how big its brain is, when the brain says so (2.4.7), and never plans an answer that leaves no room to read",
       _lim() == {"context": 32768, "output": 8192} and _lim(context=262144, max_output=32000) == {"context": 262144, "output": 32000}
       and _lim(context=8192, max_output=32000) == {"context": 8192, "output": 4096}, (_lim(), _lim(context=262144, max_output=32000), _lim(context=8192, max_output=32000)))
+_mod = lambda **more: list(missions_link.opencode_config({**MCFG, "brains": {**MCFG["brains"], _bn: {**MCFG["brains"][_bn], **more}}}, True)["provider"]["jarvis"]["models"].values())[0]  # noqa: E731
+check("a mission's worker gets the brain's extra settings under the names OpenCode reads (2.4.7): without them a model told not to think out loud did",
+      _mod(extra_body={"reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False}}).get("options") == {"reasoningEffort": "none", "chat_template_kwargs": {"enable_thinking": False}}
+      and "options" not in _mod(extra_body={}), _mod(extra_body={"reasoning_effort": "none"}))
 BUILD_ID = m["id"]
 r = tools.run(MCFG, "Sam", "mission_status", {})
 check("mission_status lists builds", r.get("ok") and any(b["id"] == BUILD_ID for b in r["builds"]), r)

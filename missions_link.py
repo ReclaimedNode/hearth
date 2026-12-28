@@ -208,13 +208,16 @@ def opencode_config(cfg, hands):
     key = b.get("api_key") if b.get("api_key") and not str(b.get("api_key")).startswith("PUT-") else "none"
     ctx_len = int(b.get("context") or _mc(cfg).get("context") or 32768)          # 2.4.7: what the brain itself says comes first
     longest = min(int(b.get("max_output") or 8192), max(1024, ctx_len // 2))
+    # 2.4.7: the brain's own extra settings (thinking off, mostly) go along, as everywhere else. OpenCode has its own names for two of them.
+    extra = {{"reasoning_effort": "reasoningEffort", "verbosity": "textVerbosity"}.get(k, k): v for k, v in (b.get("extra_body") or {}).items()}
     return {
         "$schema": "https://opencode.ai/config.json",
         "model": "jarvis/" + model,
         "provider": {"jarvis": {"npm": "@ai-sdk/openai-compatible", "name": "Jarvis household brain",
                                 "options": {"baseURL": b.get("base_url", "").rstrip("/"), "apiKey": key},
                                 "models": {model: {"name": model, "tool_call": True,
-                                                   "limit": {"context": ctx_len, "output": longest}}}}},
+                                                   "limit": {"context": ctx_len, "output": longest},
+                                                   **({"options": extra} if extra else {})}}}},
         "permission": {"edit": "allow" if hands else "deny", "bash": "deny", "webfetch": "deny", "websearch": "deny",
                        "external_directory": "deny"},
         # audit 2026-10-30, so the worker talks to nobody but the household brain:
@@ -245,6 +248,7 @@ def run_worker(mid, agent, prompt, cwd, timeout, hands=False, hook=None):
     args = [exe, "run", "-m", conf["model"], prompt]
     env = languard.child_env(base={k: v for k, v in os.environ.items() if not k.startswith("OPENCODE_")})
     env.setdefault("HOME", os.path.expanduser("~"))
+    env["PWD"] = os.path.abspath(cwd)            # OpenCode goes by this one, not by the folder it is started in
     # OpenCode runs outside the LAN guard. Its documented switches (opencode.ai/docs/cli, environment variables) turn
     # off the update check, the models.dev catalog fetch, LSP downloads and the default (npm) plugins; the config above
     # does the rest. OPENCODE_DISABLE_SHARE is not a documented variable: kept as belt and braces, "share" is the real one.
