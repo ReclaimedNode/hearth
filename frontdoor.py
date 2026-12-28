@@ -1179,12 +1179,14 @@ async function brains(){const d=await api('/frontdoor/api/brains');const admin=$
    model=h('input',{placeholder:'model name, exactly as the server lists it',value:b.model||''}),
    apiSel=h('select',{style:SEL},h('option',{value:'openai',text:'OpenAI-style (vLLM, llama.cpp, LiteLLM, oMLX)'}),h('option',{value:'anthropic',text:'Anthropic (Claude)'})),
    key=h('input',{type:'password',autocomplete:'off',placeholder:b.name?(b.has_key?'key: leave empty to keep the one set':'key (none set)'):'key (leave empty if the server needs none)'}),
-   extra=h('input',{placeholder:'extra settings as JSON, e.g. {"reasoning_effort": "none"}',value:b.extra_body?JSON.stringify(b.extra_body):''});
+   extra=h('input',{placeholder:'extra settings as JSON, e.g. {"reasoning_effort": "none"}',value:b.extra_body?JSON.stringify(b.extra_body):''}),
+   ctx=h('input',{inputmode:'numeric',placeholder:'context size in tokens, as its server was started (empty: 32768)',value:b.context||''}),
+   most=h('input',{inputmode:'numeric',placeholder:'longest answer in tokens (empty: 12000)',value:b.max_output||''});
   apiSel.value=b.api||'openai';
-  for(const x of [name,label,url,model,key,extra])x.style.marginTop='6px';
-  fbox.appendChild(h('div',{},name,label,url,model,h('div',{class:'row',style:'margin-top:6px'},apiSel),key,extra,
+  for(const x of [name,label,url,model,key,extra,ctx,most]){x.style.marginTop='6px';x.setAttribute('aria-label',x.placeholder);}
+  fbox.appendChild(h('div',{},name,label,url,model,h('div',{class:'row',style:'margin-top:6px'},apiSel),key,extra,ctx,most,
    h('div',{class:'row',style:'margin-top:8px'},h('button',{text:b.name?'Save '+b.name:'Add brain',onclick:()=>save('/frontdoor/api/brains/save',
-    {name:name.value,label:label.value,base_url:url.value,model:model.value,api:apiSel.value,api_key:key.value,extra_body:extra.value},'Saved.')}),
+    {name:name.value,label:label.value,base_url:url.value,model:model.value,api:apiSel.value,api_key:key.value,extra_body:extra.value,context:ctx.value,max_output:most.value},'Saved.')}),
     h('button',{class:'ghost',text:'Cancel',onclick:()=>{fbox.textContent='';fbox.appendChild(addBtn);}}))));}
  const addBtn=h('button',{class:'ghost',text:'Add a brain',onclick:()=>form(null)});fbox.appendChild(addBtn);
  const who=h('div',{style:'margin-top:12px'},h('h3',{text:'Who uses which brain',style:'margin:0 0 6px'}));box.appendChild(who);

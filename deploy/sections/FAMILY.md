@@ -104,6 +104,8 @@ under **Brains**:
 
 * **The shelf**: add, edit or remove a brain (its address, model name, key, and any extra settings such as
   `{"reasoning_effort": "none"}`). A key is typed once and never shown again; leave it empty when editing to keep it.
+  "Context size" and "longest answer" (2.4.7) say how big the model is, in tokens; the Workshop, the Studio and missions go by them. See
+  `deploy/MODELS.md`.
 * **Who uses which brain**: for each grown-up, tick the brains they may switch between and choose the one they start
   on. A child starts on the one brain chosen for them and stays on it (children don't switch brains).
 * **Someone added later** starts on the family default.

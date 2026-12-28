@@ -26,7 +26,9 @@ import urllib.parse
 
 MAGIC = b"JBS1:"
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
-FIELDS = ("label", "base_url", "model", "api", "api_key", "extra_body", "timeout")
+FIELDS = ("label", "base_url", "model", "api", "api_key", "extra_body", "timeout", "context", "max_output")
+# 2.4.7: how big a model is, in tokens: what fits into it, and how long one answer may be. For what makes long things (the Workshop, the Studio, missions).
+SIZES = {"context": (2048, 4_000_000, "The context size"), "max_output": (256, 1_000_000, "The longest answer")}
 PLACEHOLDER = "PUT-YOUR-KEY-HERE"
 
 
@@ -119,6 +121,19 @@ def clean_brain(d, old=None):
             b["timeout"] = max(5, min(600, int(t)))
         except (TypeError, ValueError) as e:
             raise ShelfError("The timeout is a number of seconds.") from e
+    for k, (least, most, what) in SIZES.items():         # not sent: as it was. Sent empty: Jarvis goes back to his own guess
+        v = d.get(k, old.get(k))
+        if v in (None, ""):
+            continue
+        try:
+            v = int(str(v).replace(",", "").replace(" ", ""))
+        except ValueError as e:
+            raise ShelfError(f"{what} is a number of tokens, for example 32768.") from e
+        if not least <= v <= most:
+            raise ShelfError(f"{what} is between {least:,} and {most:,} tokens.")
+        b[k] = v
+    if b.get("max_output", 0) >= b.get("context", 1 << 60):
+        raise ShelfError("The longest answer has to be smaller than the context size: the question needs room too.")
     return b
 
 

@@ -149,6 +149,15 @@ def refused(d):
 
 
 check("a bad address, a missing model, bad JSON or a key with spaces is refused", all(refused(d) for d in bad))
+sized = BS.clean_brain({"base_url": "http://h/v1", "model": "m", "context": "262,144", "max_output": 32000})
+check("how big a model is stays with it (2.4.7): typed with a comma or not", (sized.get("context"), sized.get("max_output")) == (262144, 32000), sized)
+check("a page that doesn't send the sizes leaves them, an empty box takes them away", BS.clean_brain({"base_url": "http://h/v1", "model": "m"}, sized).get("context") == 262144
+      and not {"context", "max_output"} & set(BS.clean_brain({"base_url": "http://h/v1", "model": "m", "context": "", "max_output": ""}, sized)))
+check("sizes that can't be are refused", all(refused(dict(base_url="http://h/v1", model="m", **x)) for x in (
+    {"context": "big"}, {"context": 12}, {"context": -5}, {"max_output": 10 ** 9}, {"context": 32768, "max_output": 32768})))
+got = BS.check_payload(BS.member_payload({"big": sized}, None, "adult", "big"))[0]["big"]
+check("and they reach each person's Jarvis, from the shelf and from the hub's first list", (got.get("context"), got.get("max_output")) == (262144, 32000)
+      and BS.from_config({"brains": {"big": sized}})["big"].get("max_output") == 32000, got)
 check("brain names are short and plain", BS.clean_name("Qwen 4") == "qwen-4" and BS.clean_name("Claude") == "claude")
 try:
     BS.clean_name("../ !! /..")
@@ -283,7 +292,7 @@ check("the installer: the front door gets brainshelf.py, its own key, and childr
 check("children still can't switch brains", "switch_brain" in FD.DEFAULT_CHILD_LIMITS["deny_tools"])
 js = FD.FAMILY_JS
 check("the Settings page has a Brains section for the master, and never asks the server for a key",
-      "/frontdoor/api/brains" in js and "brain_keeper" in js and "api_key:key.value" in js and "has_key" in js)
+      "/frontdoor/api/brains" in js and "brain_keeper" in js and "api_key:key.value" in js and "has_key" in js and "context:ctx.value,max_output:most.value" in js)
 
 pf = open(os.path.join(SRC, "preflight.py"), encoding="utf-8").read()
 names = sorted(os.path.basename(f)[len("test_section_"):-3].upper() for f in os.listdir(os.path.join(SRC, "tests"))

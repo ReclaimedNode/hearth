@@ -206,14 +206,15 @@ def opencode_config(cfg, hands):
     _name, b = _brain(cfg)
     model = b.get("model") or "model"
     key = b.get("api_key") if b.get("api_key") and not str(b.get("api_key")).startswith("PUT-") else "none"
-    ctx_len = int(_mc(cfg).get("context") or 32768)
+    ctx_len = int(b.get("context") or _mc(cfg).get("context") or 32768)          # 2.4.7: what the brain itself says comes first
+    longest = min(int(b.get("max_output") or 8192), max(1024, ctx_len // 2))
     return {
         "$schema": "https://opencode.ai/config.json",
         "model": "jarvis/" + model,
         "provider": {"jarvis": {"npm": "@ai-sdk/openai-compatible", "name": "Jarvis household brain",
                                 "options": {"baseURL": b.get("base_url", "").rstrip("/"), "apiKey": key},
                                 "models": {model: {"name": model, "tool_call": True,
-                                                   "limit": {"context": ctx_len, "output": 8192}}}}},
+                                                   "limit": {"context": ctx_len, "output": longest}}}}},
         "permission": {"edit": "allow" if hands else "deny", "bash": "deny", "webfetch": "deny", "websearch": "deny",
                        "external_directory": "deny"},
         # audit 2026-10-30, so the worker talks to nobody but the household brain:
