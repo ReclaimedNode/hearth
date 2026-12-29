@@ -20,6 +20,7 @@ import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -1154,3 +1155,6 @@ function createWorld(host, opts = {}) {
     sharp: () => { if (S.focus) S.focus.enabled = false; } };                                                                                     // letters standing in the air have no depth to focus on: keep everything sharp
   installMaterials(ctx); installMakers(ctx); S.setStage(opts.stage || 'world'); S.setTime(opts.hour === undefined ? 16.6 : opts.hour, 0); S.fitShadow(); loop(); return W;
 }
+
+// The Lab (workshop/lab.html) runs on the same bundle. It has a stage of its own and only needs these.
+createWorld.lab = { BufferGeometryUtils: BGU, OrbitControls, EffectComposer, RenderPass, ShaderPass, OutputPass, UnrealBloomPass };

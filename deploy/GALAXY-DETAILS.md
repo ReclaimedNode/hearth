@@ -11,7 +11,7 @@ knowledge-galaxy/
   viewer/index.html       the galaxy
   viewer/graph-data.js    generated
   brain-index.json        generated, fuller note text for retrieval (never served)
-  deploy/knowledge-galaxy.service   systemd unit for the Proxmox VM/LXC
+  deploy/knowledge-galaxy.service   systemd unit for a Linux machine
 ```
 
 ## Run it
@@ -26,10 +26,10 @@ python3 server.py         # http://127.0.0.1:4700
 `config.json` → `profiles` has exactly two entries. Each browser picks one (the header chip, or say
 "switch to local mode" / "switch to network mode"); `mode` is the default.
 
-| mode | runs on | brain (today) | voice (today) |
+| mode | runs on | brain (an example) | voice (an example) |
 |---|---|---|---|
-| `local` | the machine running server.py, `127.0.0.1` only (enforced) | oMLX `Qwen3.8-27B-Abliterated-MLX-oQ8e-mtp` on :8000 | Kokoro on :8881 when you add it; until then the browser's on-device voice |
-| `network` | other servers on the LAN | gpu-box vLLM `dsv41-flash` | OFFICE-MAC Kokoro `bm_george` |
+| `local` | the machine running server.py, `127.0.0.1` only (enforced) | a model server on this machine, `127.0.0.1:8000` | Kokoro on :8881 when you add it; until then the browser's on-device voice |
+| `network` | other servers on the LAN | a model server on another computer | a speech server with Kokoro, voice `bm_george` |
 
 To add a model, edit that profile's `brain` or `voice` block and restart. `extra_body` is per brain because each server
 spells "don't think" differently: vLLM/DeepSeek uses `{"reasoning_effort": "none"}`, oMLX/Qwen needs
@@ -53,7 +53,7 @@ Each profile's `voice` block points at a speech server (this machine for `local`
 
 | kind | what it talks to | health check | engine pin (boot + once per engine run) | voice |
 |---|---|---|---|---|
-| `mlx-audio` (default) | mlx_audio.server on OFFICE-MAC `http://192.168.1.6:8881`, Kokoro-82M | `GET /v1/models` | `POST /v1/models?model_name=MODEL_ID` | `voice_id` (`bm_george`) |
+| `mlx-audio` (default) | an mlx_audio.server, e.g. `http://192.168.1.60:8881`, Kokoro-82M | `GET /v1/models` | `POST /v1/models?model_name=MODEL_ID` | `voice_id` (`bm_george`) |
 | `voicestudio` | a VoiceStudio app, e.g. `http://127.0.0.1:3900` | `GET /health` | `POST /engines/select {family, backend_id, model_id}` | id looked up by `profile` in `GET /profiles` |
 
 - `POST /tts {"text"}` → `audio/wav`, max 600 characters, cached in `voice-cache/` by a hash of text + profile.
@@ -74,11 +74,11 @@ returns `{"text", "seconds"}`. Audio and transcripts are never logged or written
 | mode | engine | wake model (small) | command model (large) |
 |---|---|---|---|
 | `local` | `hear.py` in the server process, `mlx_whisper` on Apple Silicon (`faster_whisper` elsewhere) | `mlx-community/whisper-small-mlx` | `mlx-community/whisper-large-v3-turbo` |
-| `network` | OFFICE-MAC `mlx_audio` `/v1/audio/transcriptions` | `parakeet-tdt-0.6b-v2` | `parakeet-tdt-0.6b-v2` (OFFICE-MAC's Whisper currently fails with "Processor not found") |
+| `network` | a speech server's `/v1/audio/transcriptions` | `wake_model`, e.g. `parakeet-tdt-0.6b-v2` | `model`, e.g. the same one |
 
 - Both models load once at boot and are warmed with one second of silence. In-process models run with
   `HF_HUB_OFFLINE=1`: they must already be in `~/.cache/huggingface` and are never fetched at runtime.
-  This Mac's venv: `.venv` (Python 3.12, `uv pip install mlx-whisper`); `start-galaxy.command` uses it automatically.
+  On a Mac they live in a venv, `.venv` (Python 3.12, `uv pip install mlx-whisper`); `start-galaxy.command` uses it automatically.
 - Tuning lives at the top of the page script: `SILENCE_MS` 700, `MIN_UTTERANCE_MS` 300, `FINISH_MS` 900,
   `PLAYBACK_BOOST_DB` 18, and the wake/interrupt patterns.
 - **Hands-free**: every utterance goes to the small model; it continues only if it starts with "Hearth" / "hey Hearth".
@@ -88,8 +88,8 @@ returns `{"text", "seconds"}`. Audio and transcripts are never logged or written
 - **Interrupt**: while Hearth talks the threshold rises by `PLAYBACK_BOOST_DB` and only "stop" / "wait" are acted on.
   If the mic keeps hearing his voice the status line says plainly that you need headphones.
 - `?mute=1` tabs still hear; they never speak.
-- The microphone only works on `http://127.0.0.1` / `localhost` or **https**. On the Proxmox box, serve it through
-  NPMPlus with a certificate (e.g. `https://hearth.example.com`, LAN DNS in Technitium) or the mic is blocked.
+- The microphone only works on `http://127.0.0.1` / `localhost` or **https**. On a hub, serve it through
+  a reverse proxy with a certificate (e.g. `https://hearth.example.com`) or the mic is blocked.
 
 ## The web: read, search, import
 
@@ -98,7 +98,7 @@ Models stay on the LAN; Hearth himself may use the internet (`web.py`, `config.j
 | say | what happens |
 |---|---|
 | "Summarize example.com/blog" (any address in the question) | the page is read (menus, footers, scripts dropped) and answered from, with the source linked |
-| "Search the web for …", "what's the latest …", "weather …", or a question the notes don't touch | search through **SearXNG on the LAN** (`web.searxng_url`, 192.168.1.208:8888), top 3 results read, answer cites them `[W1]` |
+| "Search the web for …", "what's the latest …", "weather …", or a question the notes don't touch | search through **SearXNG on the LAN** (`web.searxng_url`), top 3 results read, answer cites them `[W1]` |
 | anything else the notes don't cover | the brain may answer `[SEARCH: words]`; the server searches and asks again with the pages |
 | "Remember this page" / "remember https://…" | the page is saved as a note in `notes/remembered/`, source at the top |
 | "Import example.org", "learn from example.com" | the whole site is crawled in the background (same site only, `robots.txt` respected, sitemap used, up to `import_max_pages`), one note per page in `notes/sites/<site>/` linked like the site; re-run to refresh (pages gone from the site are removed); the page tells you when it is done |
@@ -112,8 +112,8 @@ Set `"web": {"enabled": false}` to turn all of it off.
 
 ## The senses: FACE, HOLO, EYES, FOCUS
 
-Four buttons under the J.A.R.V.I.S. emblem, ported in spirit from the brain-jarvis V8.1 package and rebuilt for this
-house (`viewer/v8/`: eyes, holo, focus). Every sense is off until clicked or asked for, and each device remembers its own choice.
+Four buttons under the J.A.R.V.I.S. emblem, ported in spirit from the brain-jarvis V8.1 package and rebuilt
+(`viewer/v8/`: eyes, holo, focus). Every sense is off until clicked or asked for, and each device remembers its own choice.
 
 | button / say | what it does | what leaves the device |
 |---|---|---|
@@ -123,9 +123,8 @@ house (`viewer/v8/`: eyes, holo, focus). Every sense is off until clicked or ask
 | **FOCUS**, "thirty minutes on the invoices" | tap *Share screen to start*; every 20 s he checks the screen and names a drift ("Sir, you're on YouTube…"); "it's for work" forgives it, "pause / resume the timer", "ten more minutes", "stop the timer"; a report card and today's streak at the end | one screen frame every 20 s, to a LAN brain |
 
 Frames go through `POST /see` on this server, which hands them to a brain on the LAN through the LAN guard; they are
-never written to disk or logged. `config.json` → `"vision": {"brains": [...]}` lists the brains that can see (tested:
-gpu-box's DeepSeek V4.1 Flash, GPU-BOX-2's Qwen3.8-27B and the Mac's oMLX Qwen; OFFICE-MAC's Gemma 4 needs its mmproj
-file first). MediaPipe (Apache-2.0) is vendored in `viewer/vendor/mediapipe` with its Google usage logging switched off
+never written to disk or logged. `config.json` → `"vision": {"brains": [...]}` lists the brains that can see.
+Many models need a file of their own for that (llama.cpp: the `mmproj` file); "check this brain" tells whether it works. MediaPipe (Apache-2.0) is vendored in `viewer/vendor/mediapipe` with its Google usage logging switched off
 (the JARVIS SHIM line; hashes in `vendor/VERSIONS.txt`); the page's CSP allows WebAssembly for it and still allows
 nothing but this server. Screen sharing needs a tap, which browsers insist on, so FOCUS by voice shows the button.
 
@@ -143,7 +142,7 @@ The drill ends with THE HONEST LIST, scanned from `server.py`, `voice.py`, `hear
 `config.json` and `viewer/` on every run: what needs the internet (today: nothing at runtime), what leaves this
 machine but stays on the LAN (network mode), and what was downloaded once at setup.
 
-Local mode is fully local: brain oMLX on 127.0.0.1, voice = the macOS speech engine (`say`, voice Daniel; no server,
+Local mode is fully local: brain on 127.0.0.1, voice = the macOS speech engine (`say`, voice Daniel; no server,
 no download), ears = mlx-whisper in this process. `viewer/vendor/VERSIONS.txt` records the bundled
 libraries and where they came from.
 
@@ -175,12 +174,12 @@ re-indexes; `POST /forget {"path"}` removes only notes made that way.
 
 | name | where | model |
 |---|---|---|
-| `local` | this machine, oMLX :8000 (must be 127.0.0.1) | Qwen3.8-27B-Abliterated-MLX-oQ8e-mtp |
-| `network` (aliases: claude, cloud, deepseek) | gpu-box vLLM | dsv41-flash |
-| `second` | GPU-BOX-2 vLLM, through LiteLLM | qwen (Qwen4-35B-A3B) |
-| `studio` | this Mac's oMLX over the LAN, for other machines | key is the placeholder until you set it (`"none"` works) |
+| `local` | this machine (must be 127.0.0.1) | whatever you serve there |
+| `network` (also: the servers) | a model server on another computer | the everyday brain |
+| `second` | another one, straight or through a router such as LiteLLM | any other model |
+| `studio` (also: the Mac) | a Mac that serves a model | key is the placeholder until you set it (`"none"` works) |
 
-In this household "cloud" means your own LAN servers; nothing ever goes to the internet (LAN guard).
+"Go cloud" means your own servers at home; nothing goes to the internet unless you allow a paid brain.
 
 Say (or type): "switch to your local brain", "switch to Claude" / "switch to the second brain", "which brain are you on",
 "go local" (brain, voice and ears on this machine), "go cloud" (all three on the network servers). Swaps are
@@ -223,9 +222,9 @@ per name, so follow-ups never cross between people. "New thread" clears only you
 Want separate galaxies per person instead? Run a second copy of the folder with its own `notes/` and a different
 `KG_PORT` (e.g. 4701), and a second systemd unit.
 
-## Host it on Proxmox for the whole LAN
+## Host it on a small Linux machine for the whole LAN
 
-1. Create a small Debian/Ubuntu LXC or VM on VLAN 10 (1 vCPU, 512 MB is plenty; it only serves files and relays to the brain).
+1. Create a small Debian/Ubuntu machine, container or VM (1 vCPU, 512 MB is plenty; it only serves files and relays to the brain).
 2. Copy this folder to `/opt/knowledge-galaxy`, then:
    ```
    sudo useradd --system --home /opt/knowledge-galaxy galaxy
@@ -233,5 +232,5 @@ Want separate galaxies per person instead? Run a second copy of the folder with 
    sudo cp /opt/knowledge-galaxy/deploy/knowledge-galaxy.service /etc/systemd/system/
    sudo systemctl daemon-reload && sudo systemctl enable --now knowledge-galaxy
    ```
-3. Open `http://<vm-ip>:4700` from any device on the LAN. Optional: a Technitium record such as
-   `galaxy.example.com` and an NPMPlus proxy host pointing at it. There is no login, so keep it LAN-only.
+3. Open `http://<vm-ip>:4700` from any device on the LAN. Optional: a name such as
+   `galaxy.example.com` in your DNS and a reverse proxy pointing at it. There is no login, so keep it LAN-only.

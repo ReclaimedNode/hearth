@@ -1,0 +1,56 @@
+#title Ripples on a Pond
+#say Every drop sends out rings, and where two rings meet they add up or cancel. The water follows the real wave equation. Add rain, or make the drops heavier.
+#try more rain | heavier drops | calmer water | drop a big stone
+#steps the moonlight | the water | waves | drops | controls
+#code
+//# the moonlight
+const { scene, camera } = LAB.scene({ camera: [0, 3.3, 8.4], look: [0, 0.1, 0], fov: 42, bloom: 0.35, drift: 0.3, exposure: 2.2 });
+LAB.light('night', { size: 9, from: [-7, 3, -8], backdrop: 0.6 }); LAB.sky({ count: 2500, brightness: 0.5 });
+const rnd = LAB.random(9), V = THREE.Vector3;
+//# the water
+const n = 220, W = 13, cell = W / (n - 1), h = new Float32Array(n * n), v = new Float32Array(n * n);
+const g = new THREE.PlaneGeometry(W, W, n - 1, n - 1); g.rotateX(-Math.PI / 2);
+const pos = g.attributes.position, nor = g.attributes.normal, tint = new Float32Array(3 * n * n); g.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+const water = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.07, envMapIntensity: 4 })); scene.add(water);
+const far = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.07, 0.12, 0.17), metalness: 0.35, roughness: 0.07, envMapIntensity: 4 })); far.rotation.x = -Math.PI / 2; far.position.y = -0.004; scene.add(far);      // the pond goes on to the horizon
+//# waves
+const rain = LAB.slider('rain', { label: 'Rain', min: 0, max: 12, value: 2.4, step: 0.2, unit: 'drops a second' });
+const weight = LAB.slider('weight', { label: 'Weight of a drop', min: 0.3, max: 3, value: 1, step: 0.1, unit: 'x' });
+const thick = LAB.slider('calm', { label: 'How fast it calms', min: 0.1, max: 3, value: 0.6, step: 0.1, unit: 'x' });
+const quick = LAB.slider('speed', { label: 'Speed of the waves', min: 0.4, max: 1.6, value: 1, step: 0.1, unit: 'x' });
+const splash = (x, z, deep, wide) => { const ci = (x / W + 0.5) * (n - 1), cj = (z / W + 0.5) * (n - 1), r = Math.ceil(wide * 3); for (let j = Math.max(1, Math.floor(cj - r)); j <= Math.min(n - 2, cj + r); j++) for (let i = Math.max(1, Math.floor(ci - r)); i <= Math.min(n - 2, ci + r); i++) { const q = ((i - ci) ** 2 + (j - cj) ** 2) / (wide * wide); h[j * n + i] -= deep * (1 - q) * Math.exp(-q); } };
+//# drops
+const D = 24, drops = Array.from({ length: D }, () => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.05, 20, 14), new THREE.MeshPhysicalMaterial({ color: '#cfe4ff', roughness: 0.03, metalness: 0.1, envMapIntensity: 3 })); m.visible = false; scene.add(m); return { m, fall: 0, big: 1, on: false }; });
+const S = 1400, spray = LAB.glow(S, { size: 0.05, color: '#cfe0ff', brightness: 0.8 }), sv = new Float32Array(3 * S), life = new Float32Array(S); let next = 0; spray.at.fill(-99); scene.add(spray);
+const let_go = (x, z, big) => { const d = drops.find((q) => !q.on); if (!d) return; d.on = true; d.fall = 0; d.big = big; d.m.position.set(x, 4.2, z); d.m.scale.set(1, 1.25, 1).multiplyScalar(Math.cbrt(big) * (big > 5 ? 1.8 : 1)); d.m.visible = true; };
+let wait = 0, landed = 0; let_go(-1.6, 0.4, 1.6); let_go(1.7, -0.3, 1.6);
+LAB.button('stone', { label: 'Drop a big stone' }, () => let_go((rnd() - 0.5) * 3, (rnd() - 0.5) * 3, 12));
+LAB.step((dt) => {
+  wait -= dt; if (rain.value > 0 && wait < 0) { let_go((rnd() - 0.5) * 8, (rnd() - 0.6) * 7, weight.value * (0.6 + 0.8 * rnd())); wait = -Math.log(1 - rnd() * 0.98) / rain.value; }
+  for (const d of drops) { if (!d.on) continue; d.fall += 9.8 * dt; d.m.position.y -= d.fall * dt;
+    if (d.m.position.y < 0) { d.on = d.m.visible = false; landed++; const { x, z } = d.m.position, k = Math.sqrt(d.big); splash(x, z, 0.42 * Math.min(k, 3), 2.4 * Math.cbrt(d.big));
+      for (let i = 0; i < 26 * k; i++) { const a = rnd() * 6.2832, s = 0.5 + rnd(); next = (next + 1) % S; spray.at.set([x, 0.03, z], 3 * next); sv.set([Math.cos(a) * s, (1.4 + 1.8 * rnd()) * Math.min(k, 2), Math.sin(a) * s], 3 * next); life[next] = 1; } } }
+  // the wave equation: each point is pulled towards the average of its neighbours; at the edge the wave runs out into a soft bank
+  const c2 = (2.1 * quick.value / cell) ** 2, sub = dt / 2, damp = Math.exp(-thick.value * 0.55 * sub);
+  for (let k = 0; k < 2; k++) {
+    for (let j = 1; j < n - 1; j++) for (let i = 1, q = j * n + 1; i < n - 1; i++, q++) v[q] = (v[q] + (h[q - 1] + h[q + 1] + h[q - n] + h[q + n] - 4 * h[q]) * c2 * sub) * damp;
+    for (let q = 0; q < h.length; q++) h[q] += v[q] * sub;
+  }
+  for (let i = 0; i < n; i++) for (let e = 0; e < 9; e++) { const f = 0.9 + e * 0.011; h[e * n + i] *= f; h[(n - 1 - e) * n + i] *= f; h[i * n + e] *= f; h[i * n + n - 1 - e] *= f; }
+  for (let i = 0; i < S; i++) if (life[i] > 0) { life[i] -= dt * 1.6; sv[3 * i + 1] -= 9.8 * dt; for (let a = 0; a < 3; a++) spray.at[3 * i + a] += sv[3 * i + a] * dt; if (spray.at[3 * i + 1] < 0) life[i] = 0; if (life[i] <= 0) spray.at[3 * i + 1] = -99; }
+});
+let high = 0;
+LAB.frame(() => {
+  high = 0;
+  for (let j = 0, q = 0; j < n; j++) for (let i = 0; i < n; i++, q++) {
+    const l = h[i ? q - 1 : q], r = h[i < n - 1 ? q + 1 : q], u = h[j ? q - n : q], d = h[j < n - 1 ? q + n : q], nx = (l - r) / (2 * cell), nz = (u - d) / (2 * cell), k = 1 / Math.hypot(nx, 1, nz), up = LAB.clamp(h[q] * 7, 0, 1);
+    pos.array[3 * q + 1] = h[q]; nor.array[3 * q] = nx * k; nor.array[3 * q + 1] = k; nor.array[3 * q + 2] = nz * k; tint[3 * q] = 0.07 + 0.2 * up; tint[3 * q + 1] = 0.12 + 0.5 * up; tint[3 * q + 2] = 0.17 + 0.7 * up; high = Math.max(high, Math.abs(h[q]));
+  }
+  pos.needsUpdate = nor.needsUpdate = g.attributes.color.needsUpdate = true; spray.update();
+});
+//# controls
+LAB.number('Highest wave', () => (high * 10).toFixed(1) + ' mm');
+LAB.number('Wave speed', () => (23 * quick.value).toFixed(0) + ' cm/s');
+LAB.number('Drops so far', () => landed);
+LAB.caption('Rings pass through each other and go on as if nothing had happened');
+#end

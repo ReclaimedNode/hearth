@@ -1,11 +1,12 @@
 #!/bin/bash
-# Hearth Texts on the Mac that's signed in to Messages as Hearth (OFFICE-MAC). Run as the logged-in user, NOT sudo:
-#   bash install-mac.sh                     (the hub VM is 192.168.1.202)
-#   bash install-mac.sh --hub 192.168.1.202 --port 4790
+# Hearth Texts on the Mac that's signed in to Messages as Hearth. Run as the logged-in user, NOT sudo:
+#   bash install-mac.sh --hub 192.168.1.40              (the address of the machine Hearth runs on)
+#   bash install-mac.sh --hub 192.168.1.40 --port 4790  (another port than 4790)
 # Safe to re-run: keeps the token, rewrites the helper and its LaunchAgent.
 set -euo pipefail
-HUB=192.168.1.202; PORT=4790
+HUB=; PORT=4790
 while [ $# -gt 0 ]; do case "$1" in --hub) HUB="$2"; shift ;; --port) PORT="$2"; shift ;; *) echo "unknown: $1"; exit 1 ;; esac; shift; done
+[ -n "$HUB" ] || { echo "Where does Hearth run? Say its address: bash install-mac.sh --hub 192.168.1.40"; exit 1; }
 [ "$(id -u)" != 0 ] || { echo "run this as yourself (the user Messages runs under), not with sudo"; exit 1; }
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DIR="$HOME/Library/Application Support/JarvisTexts"
@@ -72,7 +73,7 @@ case "$APP" in /Library/Developer/*|/Applications/Xcode*|/usr/bin/*)
 esac
 echo "   then: launchctl kickstart -k gui/$(id -u)/com.example.jarvis-texts"
 echo "   Note: macOS grants this to that python3 itself, so any python3 script run by this Mac user could read"
-echo "   protected files. Fine on a Mac kept just for Hearth (like OFFICE-MAC); think twice on a personal Mac."
+echo "   protected files. Fine on a Mac kept just for Hearth; think twice on a personal Mac."
 echo "   (Skip it and Hearth can still send texts; it just won't answer replies.)"
 IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || echo THIS-MAC-IP)"
 echo

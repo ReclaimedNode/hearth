@@ -3,7 +3,7 @@
 A Hearth app on your phone talks to the same Hearth as the page, through a small API that is on as soon as 1.4.0 is
 installed:
 
-    the app -> (Cloudflare Access, from outside) -> NPMPlus -> the front door (who is this?) -> that person's Hearth
+    the app -> (Cloudflare Access, from outside) -> the reverse proxy -> the front door (who is this?) -> that person's Hearth
 
 Nothing in this release is an app; this is what an app needs from the hub, done once so the app can be built against
 something that does not move. Three parts: the API (`/api/v1`), a sign-in for each phone, and notifications.

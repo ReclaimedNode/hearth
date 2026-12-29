@@ -417,6 +417,12 @@ def served_files():
     return sorted(out)
 
 
+def unmarked(html):
+    """A page without the marks that the server puts to its scripts (pagekeep.py), and without the import map, which it writes out."""
+    import pagekeep
+    return re.sub(rb"\?v=[0-9a-f]{16}(?=\")", b"", pagekeep.MAP.sub("", html.decode("utf-8", "replace")).encode("utf-8"))
+
+
 def check_served_match():
     bad, n = [], 0
     for rel in served_files():
@@ -427,6 +433,8 @@ def check_served_match():
         named = name_link.clean(urllib.parse.unquote(str(hdr.get("X-Assistant-Name") or "")))
         if named and name_link.is_page("/" + rel):
             data = name_link.page(data.decode("utf-8"), named).encode("utf-8")
+        if rel.endswith(".html"):                      # 2.5.1: the page names its scripts with a mark of what is in them; without the marks it has to be the file on disk
+            body, data = unmarked(body), unmarked(data)
         disk = hashlib.sha256(data).hexdigest()
         served = hashlib.sha256(body).hexdigest() if code == 200 else f"HTTP {code}"
         n += 1
@@ -685,6 +693,7 @@ def check_web(cfg):
 
 
 # ---------------------------------------------------------------- the senses (HOLOFACE, HOLO, EYES, FOCUS)
+SEE_TEST_NUMBER = "742"
 SEE_TEST_JPEG = "data:image/jpeg;base64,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"
 
 
@@ -772,7 +781,7 @@ def check_tools(cfg):
            "network.models_lan_only is false: brains may be cloud (logged as CLOUD); the page itself stays LAN-only"
            if d.get("cloud_models_allowed") else "network.models_lan_only is not false: every brain, voice and ear must be on the LAN")
 
-SLOW_TESTS = ("AF", "AK", "AR", "E", "J", "AO", "T", "I", "G", "P", "W", "O")       # started first, so that none of them is left over at the end
+SLOW_TESTS = ("AK", "AF", "AR", "E", "J", "D", "AO", "BA", "T", "I", "G", "P", "W", "O")       # started first, so that none of them is left over at the end
 
 
 def self_tests_at_once():
@@ -832,6 +841,16 @@ def check_self_tests():
              "AP": "the second security audit: briefings and other people's words, a child's calls, spreadsheets, who a proxy speaks for, a film's browser",
              "AQ": "orders from a phone call: Yes and No in the apps, for a day, once; and what a new hub's users and folders are called",
              "AR": "a public demo hub: who gets in, what is there, how much, and that it is emptied; saved builds that are thrown away",
+             "AS": "the Lab: simulations that the brain writes, the room they are locked in, changes, repairs and the shelf",
+             "AU": "the Bench: parts for a 3D printer, measures, repairs, pulling apart, what the engine gets and what it hands out",
+             "AV": "the Camera: the still, the film from it, the queue, stopping, what it says when a machine is busy or off",
+             "AW": "the exam: how good a brain is at each job, what the browser may report, whose result it is, and what one hears before a job it did badly at",
+             "AX": "thinking only when it is needed: quick first, a check of its own, then step by step, with model servers of every kind; and no model known by its name",
+             "AY": "another brain steps in when one can't be reached, what paid ones may cost in a month, and whether a server still has the model that was checked",
+             "AZ": "the code audit of 2.5: rooms without a way out, the last press of a key, half answers, what paid brains cost, names of models, servers with other habits",
+             "BB": "pages that load faster: connections that stay open, scripts that the browser keeps, and never an old script beside a new page",
+             "BA": "pages that follow slow work to its end, also after a reload; builds whose line breaks; what a paid service still had; outages on the health page; papers for every household",
+             "AT": "the children's switches: allow, ask a grown-up, off; who is asked, whose yes counts, for how long, and that a child can't give it",
              "AF": "the security audit of December 2026: slow and odd requests, guessing, stolen phones, what counts as a yes; and the assistant's name",
              "AH": "the Settings page of a hub without a family: the name, the notifications key, the health",
              "AI": "Telegram, Google mail and calendar and the rest of the office, and old files cleared away by an update",

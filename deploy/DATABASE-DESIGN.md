@@ -13,7 +13,7 @@ With no `database` block in config.json nothing changes: Hearth runs from files 
 ## config.json
 ```
 "database": {
-  "url": "postgresql://hearth@192.168.1.206:5432/hearth",   (no password here)
+  "url": "postgresql://hearth@192.168.1.20:5432/hearth",   (no password here)
   "password": "<typed with install.sh --keys>",
   "secret_key": "<generated at first setup: 32 random bytes, base64; encrypts secret files in the database>",
   "instance": "hub",                          (this copy's name; "sam-pc", "mac-studio"...)

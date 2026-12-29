@@ -2,14 +2,18 @@
 """REFLEX: V8.1's Jev reflex layer, rebuilt on a small model on sir's own network.
 
 V8.1 asked Jev (TypeSafe AI: closed weights, hosted API only) typed questions and got calibrated probabilities back
-in ~200 ms. Here the same typed questions go to a SMALL model on a llama-server on the LAN (Qwen3 1.7B is plenty).
-Each question becomes a one-token multiple choice: the answer is constrained by a grammar to the option letters,
+in ~200 ms. Here the same typed questions go to a SMALL model on a llama-server on the LAN.
+Each question becomes a multiple choice: the answer is constrained by a grammar to the option letters,
 and the probability of every option is read from the token log-probabilities the server returns. So:
   noul    "is this true?"            -> P(yes), 0..1
   choice  "which lane?"              -> the most likely option + its confidence (+ every option's probability)
   score   "how far does it go?"      -> the expected level 0..n-1
-The state (the utterance, the notes) comes FIRST in every prompt, so the server's prompt cache shares it across
-the questions of one call, and the questions run in parallel slots.
+Two ways of asking (config "ask"):
+  together  all questions of one check in ONE request, one letter for each. The questions are the fixed part and come first,
+            the state last, so the server's prompt cache keeps the questions. For the prepass, the judge and the recall hint.
+  apart     one request for each question, in parallel slots, the state first. The full recall and the triage are always asked so.
+A server that can't do the first (no probabilities for the later letters, as llama.cpp with a drafter on; no grammar) is asked
+the second way until the next start. A letter without a probability is never taken for a sure one.
 
 What it does in Jarvis (V8.1's four reflexes, same named gates):
   judge    an answer that CLAIMS an action no tool performed is replaced by an honest line (tools.HOOKS["judge"])
@@ -21,7 +25,7 @@ on a timeout or any error the caller simply carries on as if the reflex were not
 never slower than the deadline and never silent. Nothing leaves the LAN (languard.open_lan).
 The log (data/reflex.jsonl, chmod 600) keeps the numbers; the words sir said are kept only if reflex.log_text is true.
 
-config.json -> "reflex": {"url": "http://192.168.1.6:8002/v1", "model": "qwen3-1.7b", "deadline_ms": 400,
+config.json -> "reflex": {"url": "http://192.168.1.60:8002/v1", "model": "" (the server's own), "deadline_ms": 550, "ask": "together",
                           "judge": true, "recall_hint": true, "parallel": 8, "log_text": false}
 Off cleanly (no hooks fire, routes say so) when the block is missing, "enabled" is false, or the server is down.
 """
@@ -34,18 +38,21 @@ import re
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 
 import languard
 import tools
 
-QUESTION_VERSION = "local-1"
+QUESTION_VERSION = "local-2"
 LOG_FILE = os.path.join(tools.DATA, "reflex.jsonl")
 STATE_FILE = os.path.join(tools.DATA, "reflex-state.json")
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+TOGETHER = ("prepass", "judge", "recall-hint")      # the checks whose questions fit in one request; measured with these only
+APART = {}                                          # a server's address -> why it is asked one question at a time until the next start
 
 # ---- deadlines (seconds unless _ms) -------------------------------------------------------------------------
-DEADLINE_MS_DEFAULT = 400        # prepass / judge / recall hint
+DEADLINE_MS_DEFAULT = 550        # prepass / judge / recall hint (400 until 2.5.0: too short with a full list of note names while the server is busy)
 RECALL_DEADLINE_S = 1.4          # the full /reflex/recall (per-note questions)
 TRIAGE_DEADLINE_S = 8.0
 
@@ -78,7 +85,7 @@ CORRECTION = ("I nearly told you that was done, sir, and there is no receipt for
 
 CTX = {"cfg": None}
 STATE = {"on": True, "filming": False, "day": "", "calls": 0, "ms": [], "last_error": "", "last_ts": 0.0,
-         "up": None, "up_ts": 0.0, "blocked": 0, "hints": 0}
+         "up": None, "up_ts": 0.0, "model": "", "told": False, "blocked": 0, "hints": 0}
 _LOCK = threading.Lock()
 _POOL = None
 
@@ -128,7 +135,11 @@ def server_up(max_age=60.0):
     try:
         req = urllib.request.Request(_cfg()["url"].rstrip("/") + "/models", headers=_headers())
         with languard.open_lan(req, 1.5, reason="reflex: health") as r:
-            ok = r.status == 200
+            ok, raw = r.status == 200, r.read(300_000)
+        try:                                            # what it calls its model, for a config that names none
+            STATE["model"] = str(json.loads(raw)["data"][0]["id"])
+        except (ValueError, KeyError, IndexError, TypeError):
+            STATE["model"] = ""
     except Exception as e:  # noqa: BLE001
         STATE["last_error"] = f"health: {str(e)[:120]}"
     STATE["up"], STATE["up_ts"] = ok, now
@@ -137,6 +148,20 @@ def server_up(max_age=60.0):
 
 def enabled():
     return bool(STATE["on"] and configured() and server_up())
+
+
+def _model():
+    """The model as config.json names it, else as the server does."""
+    return str(_cfg().get("model") or STATE["model"] or "")
+
+
+def _where():
+    return str(_cfg().get("url") or "").rstrip("/")
+
+
+def way():
+    """How the questions of one check are asked now: "together" or "apart"."""
+    return "apart" if str(_cfg().get("ask") or "").strip().lower() == "apart" or _where() in APART else "together"
 
 
 def _headers():
@@ -192,17 +217,15 @@ def _letter_probs(data, letters):
     """Pull P(letter) out of the server's reply. Handles the OpenAI shape llama-server returns for /v1/chat/completions
     (choices[0].logprobs.content[0].top_logprobs[{token, logprob}]) and the older native shape
     (completion_probabilities[0].probs[{tok_str, prob}] / top_logprobs). Probabilities are renormalised over the
-    option letters, so whether the server reports them before or after the grammar does not matter."""
+    option letters, so whether the server reports them before or after the grammar does not matter. None: it gave none.
+    A single entry is only the letter it picked, and says nothing about the others."""
     mass = {L: 0.0 for L in letters}
     entries = []
     try:
         ch = (data.get("choices") or [{}])[0]
         content = ((ch.get("logprobs") or {}).get("content")) or []
         if content:
-            first = content[0]
-            entries = [(e.get("token", ""), math.exp(float(e.get("logprob", -99)))) for e in (first.get("top_logprobs") or [])]
-            if not entries and "token" in first:
-                entries = [(first["token"], math.exp(float(first.get("logprob", 0))))]
+            entries = [(e.get("token", ""), math.exp(float(e.get("logprob", -99)))) for e in (content[0].get("top_logprobs") or [])]
         if not entries:
             cp = (data.get("completion_probabilities") or [{}])[0]
             for e in cp.get("top_logprobs") or cp.get("probs") or []:
@@ -210,21 +233,13 @@ def _letter_probs(data, letters):
                 p = e.get("prob")
                 p = math.exp(float(e["logprob"])) if p is None and "logprob" in e else float(p or 0)
                 entries.append((tok, p))
-    except (TypeError, ValueError, KeyError):
+    except (TypeError, ValueError, KeyError, AttributeError):
         entries = []
-    for tok, p in entries:
+    for tok, p in entries if len(entries) > 1 else ():
         t = str(tok).strip().strip(")").strip(".").upper()
         if len(t) == 1 and t in mass:
             mass[t] += p
     total = sum(mass.values())
-    if total <= 0:                          # no log-probs at all: fall back to the sampled letter, p = 1
-        try:
-            txt = (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or data.get("content") or "").strip().upper()[:1]
-        except AttributeError:
-            txt = ""
-        if txt in mass:
-            mass[txt] = 1.0
-            total = 1.0
     if total <= 0:
         return None
     return {L: v / total for L, v in mass.items()}
@@ -235,18 +250,28 @@ def _ask_one(state_text, key, q, timeout):
     crit = q.get("criteria")
     body_lines = [f"QUESTION: {q['instructions']}", "OPTIONS:"] + [f"{L}) {lab}" for L, lab in zip(letters, labels)]
     msgs = [{"role": "system", "content": "You are a fast, careful classifier for a voice assistant. Read STATE, then answer "
-                                          "the QUESTION with exactly one option letter and nothing else. /no_think"},
+                                          "the QUESTION with exactly one option letter and nothing else."},
             {"role": "user", "content": f"STATE:\n{state_text}\n\n" + "\n".join(body_lines) + "\nAnswer with one letter."}]
-    body = {"model": _cfg().get("model") or "qwen3-1.7b", "messages": msgs, "max_tokens": 1, "temperature": 1.0, "top_p": 1.0,
+    body = {"messages": msgs, "max_tokens": 1, "temperature": 1.0, "top_p": 1.0,
             "min_p": 0.0, "top_k": 0, "logprobs": True, "top_logprobs": max(5, len(letters)),
             "grammar": "root ::= " + " | ".join(f'"{L}"' for L in letters),
             "chat_template_kwargs": {"enable_thinking": False}, "cache_prompt": True}
-    req = urllib.request.Request(_cfg()["url"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode(), headers=_headers())
-    with languard.open_lan(req, timeout, reason=f"reflex: {key}") as r:
-        data = json.load(r)
-    probs = _letter_probs(data, letters)
+    probs = _letter_probs(_post(body, timeout, key), letters)
     if probs is None:
-        raise ValueError("no option probabilities in the reply")
+        raise ValueError("the server gives no probabilities (logprobs), so its answer can't be used")
+    return _answer(q, letters, values, probs)
+
+
+def _post(body, timeout, what):
+    if _model():
+        body = {"model": _model(), **body}
+    req = urllib.request.Request(_where() + "/chat/completions", data=json.dumps(body).encode(), headers=_headers())
+    with languard.open_lan(req, timeout, reason=f"reflex: {what}") as r:
+        return json.load(r)
+
+
+def _answer(q, letters, values, probs):
+    """P(letter) -> the typed answer."""
     t = q["type"]
     if t == "noul":
         return {"noul": probs["A"]}
@@ -258,6 +283,76 @@ def _ask_one(state_text, key, q, timeout):
     return {"score": sum(i * p for i, p in enumerate(dist)), "probs": dist}
 
 
+# ---------------------------------------------------------------------------------------------- all questions in one request
+class OneByOne(Exception):
+    """This check has to be asked the other way."""
+
+
+def _together_body(state_text, questions):
+    """The wording and the order are what was measured (2.5.0): changing them changes the answers."""
+    text, forms = [], []
+    for k, q in questions.items():
+        letters, labels, _ = _options(q)
+        text.append(f"QUESTION {k}: {q['instructions']}\n" + "\n".join(f"{L}) {lab}" for L, lab in zip(letters, labels)))
+        forms.append(f'"{k}:" (' + " | ".join(f'" {L}"' for L in letters) + ")")
+    system = ("You are a fast, careful classifier for a voice assistant. Read STATE, then answer every QUESTION, one line each, in this form and nothing else:\n"
+              + "\n".join(f"{k}: <letter>" for k in questions) + "\n\n" + "\n\n".join(text))
+    return {"messages": [{"role": "system", "content": system}, {"role": "user", "content": "STATE:\n" + state_text}],
+            "max_tokens": 8 * len(questions), "temperature": 1.0, "top_p": 1.0, "min_p": 0.0, "top_k": 0, "logprobs": True, "top_logprobs": 15,
+            "grammar": "root ::= " + ' "\\n" '.join(forms), "chat_template_kwargs": {"enable_thinking": False}, "cache_prompt": True}
+
+
+def _read_together(data, questions):
+    """The answers, each with its probabilities, or ValueError: what is missing."""
+    try:
+        choice = data["choices"][0]
+        said = str(choice["message"]["content"] or "")
+        tokens = (choice.get("logprobs") or {}).get("content") or []
+        # the letters are the tokens that are one capital letter once the space is taken off (the names are lower case)
+        places = [e for e in tokens if len(e["token"].strip()) == 1 and e["token"].strip() in LETTERS]
+        if not tokens:
+            raise ValueError("it gives no probabilities")
+        out = {}
+        for n, (k, q) in enumerate(questions.items()):
+            letters, _, values = _options(q)
+            line = re.search(rf"^\s*{re.escape(k)}:\s*([A-Z])\b", said, re.M)
+            if not line or n >= len(places) or places[n]["token"].strip() != line.group(1) or line.group(1) not in letters:
+                raise ValueError("its answer isn't one line for each question")
+            top, p = places[n].get("top_logprobs") or [], dict.fromkeys(letters, 0.0)
+            for e in top:
+                if e["token"].strip() in p:
+                    p[e["token"].strip()] += math.exp(float(e["logprob"]))
+            total = sum(p.values())
+            if len(top) < 2 or total <= 0:                  # only the letter it picked: how sure it was is not known
+                raise ValueError("it gives probabilities for the first letter only (a drafter does that)" if n else "it gives no probabilities")
+            out[k] = _answer(q, letters, values, {L: v / total for L, v in p.items()})
+        if len(places) != len(questions):
+            raise ValueError("its answer isn't one line for each question")
+        return out
+    except (KeyError, IndexError, TypeError, AttributeError, OverflowError) as e:
+        raise ValueError("its answer can't be read") from e
+
+
+def _ask_together(state_text, questions, purpose, timeout):
+    """All questions of one check in one request. OneByOne: this server can't, or this once it was too much for it."""
+    where = _where()
+    try:
+        return _read_together(_post(_together_body(state_text, questions), timeout, purpose), questions)
+    except urllib.error.HTTPError as e:
+        said = e.read(4000).decode("utf-8", "replace").lower()
+        if "grammar" not in said and re.search(r"context|too long|too many tokens|exceed", said):
+            raise OneByOne from e                           # that says something about this state, not about the server
+        if e.code not in (400, 422, 501) and "grammar" not in said:
+            raise
+        why = "it refuses the form of the answer (grammar)" if "grammar" in said else f"it refuses the request (HTTP {e.code})"
+    except ValueError as e:                                 # json's own error is one too
+        why = "its answer can't be read" if isinstance(e, (json.JSONDecodeError, UnicodeDecodeError)) else str(e)
+    if where not in APART:
+        APART[where] = why
+        print(f"  reflex: the questions of one check go out one by one until the next start: {why}", flush=True)
+    raise OneByOne
+
+
 def _pool():
     global _POOL
     if _POOL is None:
@@ -266,24 +361,38 @@ def _pool():
 
 
 def ask(state, questions, purpose, deadline=None, extra=None):
-    """One reflex call: every question in parallel against one state. Returns {"answers", "ms", ...} or None
+    """One reflex call: every question against one state, together or one by one. Returns {"answers", "ms", ...} or None
     (disabled, server down, past the deadline, any error). NEVER raises."""
     if not enabled():
         return None
     deadline = deadline or deadline_s()
     state_text = json.dumps(state, ensure_ascii=False, default=str)[:12000]
     t0 = time.perf_counter()
-    futs = {}
-    try:
-        for k, q in questions.items():
-            futs[k] = _pool().submit(_ask_one, state_text, k, q, deadline + 0.5)
-        done, not_done = concurrent.futures.wait(list(futs.values()), timeout=deadline)
-        if not_done:
+    left = lambda: max(0.0, deadline - (time.perf_counter() - t0))      # noqa: E731
+
+    def in_time(futs):
+        _, late = concurrent.futures.wait(futs, timeout=left())
+        for f in late:
+            f.cancel()
+        if late:
             STATE["last_error"] = f"{purpose}: past the {int(deadline * 1000)} ms deadline"
-            for f in not_done:
-                f.cancel()
-            return None
-        answers = {k: f.result() for k, f in futs.items()}
+        return not late
+
+    answers, how = None, way() if purpose in TOGETHER else "apart"
+    try:
+        if how == "together":
+            f = _pool().submit(_ask_together, state_text, questions, purpose, deadline + 0.5)
+            if not in_time([f]):
+                return None
+            try:
+                answers = f.result()
+            except OneByOne:                                # the other way, in what is left of the same deadline
+                how = "apart"
+        if answers is None:
+            futs = {k: _pool().submit(_ask_one, state_text, k, q, left() + 0.5) for k, q in questions.items()}
+            if not in_time(list(futs.values())):
+                return None
+            answers = {k: f.result() for k, f in futs.items()}
     except Exception as e:  # noqa: BLE001 - the caller falls back
         STATE["last_error"] = f"{purpose}: {str(e)[:120]}"
         if "Connection refused" in str(e) or "timed out" in str(e):
@@ -291,12 +400,12 @@ def ask(state, questions, purpose, deadline=None, extra=None):
         return None
     ms = round((time.perf_counter() - t0) * 1000)
     _tally(ms)
-    rec = {"ts": round(time.time(), 3), "purpose": purpose, "model": _cfg().get("model"), "qv": QUESTION_VERSION, "ms": ms,
+    rec = {"ts": round(time.time(), 3), "purpose": purpose, "model": _model(), "qv": QUESTION_VERSION, "ask": how, "ms": ms,
            "answers": {k: {kk: (round(vv, 4) if isinstance(vv, float) else vv) for kk, vv in v.items() if kk != "probs"} for k, v in answers.items()}}
     if extra:
         rec.update({k: v for k, v in extra.items() if k != "text" or _cfg().get("log_text")})
     _log(rec)
-    return {"answers": answers, "ms": ms, "purpose": purpose, "qv": QUESTION_VERSION, "model": _cfg().get("model")}
+    return {"answers": answers, "ms": ms, "purpose": purpose, "qv": QUESTION_VERSION, "model": _model(), "ask": how}
 
 
 def _noul(a, k, default=0.0):
@@ -646,7 +755,11 @@ def _tool_triage(cfg, person, a):
 
 
 def _tool_status(cfg, person, a):
-    return {"ok": True, **status(cfg)}
+    s = status(cfg)
+    if s["ask_why"] and STATE["told"]:                      # said once; what it does now stays in "ask"
+        del s["ask_why"]
+    STATE["told"] = STATE["told"] or bool(s.get("ask_why"))
+    return {"ok": True, **s}
 
 
 def _tool_toggle(cfg, person, a):
@@ -674,14 +787,16 @@ def boot(cfg):
     CTX["cfg"] = cfg
     _load_state()
     if configured(cfg):
-        threading.Thread(target=lambda: print(f"  reflex: {_cfg().get('model')} @ {_cfg().get('url')} "
-                                              f"{'answering' if server_up(0) else 'NOT answering (reflexes idle until it does)'}", flush=True),
-                         daemon=True).start()
+        def look():
+            up = server_up(0)
+            print(f"  reflex: {_model() or 'a model'} @ {_cfg().get('url')} {'answering' if up else 'NOT answering (reflexes idle until it does)'}", flush=True)
+        threading.Thread(target=look, daemon=True).start()
 
 
 def status(cfg=None):
     return {"configured": configured(cfg), "on": STATE["on"], "up": bool(STATE["up"]) if configured(cfg) else False,
-            "model": _cfg().get("model") if configured(cfg) else None, "filming": STATE["filming"], "calls_today": STATE["calls"],
+            "model": _model() if configured(cfg) else None, "ask": way(),
+            "ask_why": f"This reflex server is asked one question at a time until the next start, because {APART[_where()]}." if _where() in APART else "", "filming": STATE["filming"], "calls_today": STATE["calls"],
             "p50_ms": _pct(STATE["ms"], 50), "p95_ms": _pct(STATE["ms"], 95), "corrected": STATE["blocked"], "hints": STATE["hints"],
             "last_error": STATE["last_error"][:160]}
 

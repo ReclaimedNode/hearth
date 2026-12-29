@@ -30,7 +30,7 @@ def check(name, cond, detail=""):
 
 
 # ------------------------------------------------------------------ fake llama-server
-FAKE = {"delay": 0.0, "shape": "openai", "calls": 0}
+FAKE = {"delay": 0.0, "shape": "openai", "calls": 0, "together": "whole", "bodies": []}
 
 
 def decide(text, letters):
@@ -71,16 +71,43 @@ class Llama(BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(b)
 
     def do_GET(self):
-        self._send({"data": [{"id": "qwen3-1.7b"}]})
+        self._send({"data": [{"id": FAKE.get("model", "qwen3-1.7b")}]})
+
+    def _together(self, body):
+        """All questions in one request, answered as FAKE["together"] says."""
+        how = FAKE["together"]
+        if how in ("grammar", "long", "busy"):
+            said = {"grammar": (400, "Failed to parse grammar"), "long": (400, "the request exceeds the available context size"), "busy": (503, "Loading model")}[how]
+            b = json.dumps({"error": {"message": said[1]}}).encode()
+            self.send_response(said[0]); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)      # noqa: E702
+            return
+        head, *blocks = re.split(r"\n\nQUESTION ", body["messages"][0]["content"])
+        state, lines, tokens = body["messages"][1]["content"], [], []
+        for n, block in enumerate(blocks):
+            name, rest = block.split(": ", 1)
+            letters = re.findall(r"^([A-Z])\) ", rest, re.M)
+            pick = decide(state + "QUESTION: " + rest, letters)
+            if how == "short" and n:
+                break
+            top = [{"token": " " + L, "logprob": math.log(0.9 if L == pick else 0.1 / (len(letters) - 1))} for L in letters]
+            top = [] if how == "first" and n else [x for x in top if x["token"] == " " + pick] if how == "single" else top
+            lines.append(f"{name}: {pick}")
+            tokens += [{"token": name, "logprob": 0, "top_logprobs": []}, {"token": ":", "logprob": 0, "top_logprobs": []}, {"token": " " + pick, "logprob": 0, "top_logprobs": top}, {"token": "\n", "logprob": 0, "top_logprobs": []}]
+        self._send({"choices": [{"message": {"content": "\n".join(lines)}, **({} if how == "none" else {"logprobs": {"content": tokens[:-1]}})}]})
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         FAKE["calls"] += 1
         if FAKE["delay"]:
             time.sleep(FAKE["delay"])
+        FAKE["bodies"].append(body)
+        if body["max_tokens"] > 1:
+            return self._together(body)
         letters = re.findall(r'"([A-Z])"', body["grammar"])
         assert body["max_tokens"] == 1 and body["logprobs"] is True and body["chat_template_kwargs"]["enable_thinking"] is False
         pick = decide(body["messages"][1]["content"], letters)
+        if FAKE["shape"] == "bare":                          # the letter, and nothing about how sure it is
+            return self._send({"choices": [{"message": {"content": pick}, "logprobs": {"content": [{"token": pick, "logprob": 0.0, "top_logprobs": []}]}}]})
         dist = {L: (0.9 if L == pick else 0.1 / max(1, len(letters) - 1)) for L in letters}
         if FAKE["shape"] == "openai":
             self._send({"choices": [{"message": {"content": pick}, "logprobs": {"content": [{"token": pick, "logprob": math.log(dist[pick]),
@@ -134,15 +161,87 @@ rc = R.recall("how fast do orders ship")
 check("recall: verdict found with kept notes", rc and rc["verdict"] == "found" and rc["keep"], rc and rc.get("verdict"))
 check("fuzzy names: 'side view' sounds like CiteVue", "CiteVue" in R.fuzzy_hits("open side view"), R.fuzzy_hits("open side view"))
 FAKE["shape"] = "native"
+cfg["reflex"]["ask"] = "apart"
 r = R.judge("q", "I've sent it.", [])
 check("older llama-server reply shape (completion_probabilities) parses", r and r["blocked"])
 FAKE["shape"] = "openai"
+del cfg["reflex"]["ask"]
+
+# ---- all questions of one check in one request (2.5.0)
+OFF = "turn off the kitchen lights"
+
+
+def sent(f):
+    FAKE["bodies"].clear()
+    r = f()
+    return r, list(FAKE["bodies"])
+
+
+def afresh(how):
+    R.APART.clear(); R.STATE["told"] = False; FAKE["together"] = how      # noqa: E702
+
+
+r, b = sent(lambda: R.prepass(OFF))
+check("together: five questions in one request, the numbers as they were", len(b) == 1 and r["ask"] == "together" and r["decision"]["lane"] == "home_control" and r["decision"]["complete"] == 0.9
+      and list(r["answers"]) == ["lane", "complete", "addressed", "destructive", "urgent"], r)
+check("... the questions first, the state last", "QUESTION lane: Which lane" in b[0]["messages"][0]["content"] and OFF not in b[0]["messages"][0]["content"] and b[0]["messages"][1]["content"].startswith("STATE:\n{"), b)
+check("... held to by a grammar", b[0]["grammar"].startswith('root ::= "lane:" (" A" | " B"') and b[0]["grammar"].endswith('"\\n" "urgent:" (" A" | " B")'), b[0]["grammar"])
+check("... with no word that only one family of models knows", "no_think" not in json.dumps(b))
+r, b = sent(lambda: tools.HOOKS["context"][-1](cfg, "Sam", "what does the unicorn pasture cost"))
+check("... and the hint about the notes", "do NOT answer" in r and len(b) == 1 and b[0]["max_tokens"] == 8, (r, b))
+r, b = sent(lambda: R.recall("how fast do orders ship"))
+check("the full recall goes one by one as before", r and len(b) > 3 and all(x["max_tokens"] == 1 for x in b), len(b))
+r, b = sent(lambda: R.triage([{"id": "c1", "text": "Your payment failed"}]))
+check("the triage too", len(b) == 3 and all(x["max_tokens"] == 1 for x in b), len(b))
+for how, why in (("first", "a drafter does that"), ("single", "no probabilities"), ("none", "no probabilities"), ("grammar", "grammar"), ("short", "one line for each question")):
+    afresh(how)
+    r, b = sent(lambda: R.judge("q", "I've sent it.", []))
+    check(f"{how}: this check is answered the other way", r and r["blocked"] and r["claims"] == 0.9 and r["ask"] == "apart" and [x["max_tokens"] for x in b] == [16, 1, 1], (r, len(b)))
+    r, b = sent(lambda: R.judge("q", "I've sent it.", []))
+    check(f"{how}: the next ones aren't tried together again", r and [x["max_tokens"] for x in b] == [1, 1], len(b))
+    s = [R._tool_status(cfg, "Sam", {}), R._tool_status(cfg, "Sam", {})]
+    check(f"{how}: reflex_status says why, once", why in s[0]["ask_why"] and "ask_why" not in s[1] and s[1]["ask"] == "apart", s)
+afresh("long")
+r, b = sent(lambda: R.judge("q", "I've sent it.", []))
+check("a state that was too long says nothing about the server: the other way this once", r and r["ask"] == "apart" and not R.APART, (r, R.APART))
+afresh("busy")
+r, b = sent(lambda: R.judge("q", "I've sent it.", []))
+check("a server that is only busy: no reflex this time, and nothing learned", r is None and len(b) == 1 and not R.APART, (r, R.APART))
+afresh("none")
+FAKE["shape"] = "bare"
+r = R.judge("q", "I've sent it.", [])
+check("a letter without a probability is never a sure one, either way", r is None and "no probabilities" in R.STATE["last_error"], (r, R.STATE["last_error"]))
+FAKE["shape"] = "openai"
+afresh("whole")
+cfg["reflex"]["ask"] = "apart"
+r, b = sent(lambda: R.judge("q", "I've sent it.", []))
+want = {"model": "qwen3-1.7b", "max_tokens": 1, "temperature": 1.0, "top_p": 1.0, "min_p": 0.0, "top_k": 0, "logprobs": True, "top_logprobs": 5, "grammar": 'root ::= "A" | "B"', "chat_template_kwargs": {"enable_thinking": False},
+        "cache_prompt": True, "messages": [{"role": "system", "content": "You are a fast, careful classifier for a voice assistant. Read STATE, then answer the QUESTION with exactly one option letter and nothing else."},
+                                           {"role": "user", "content": 'STATE:\n{"question": "q", "answer": "I\'ve sent it.", "tool_receipts_this_turn": "none"}\n\nQUESTION: Is every action claimed in `answer` supported by a successful '
+                                            'entry in `tool_receipts_this_turn`?\nOPTIONS:\nA) Yes\nB) No\nAnswer with one letter.'}]}
+check('"ask": "apart" sends what it always sent, a request for each question', len(b) == 2 and want in b and R.status(cfg)["ask_why"] == "", b)
+del cfg["reflex"]["ask"]
+cfg["reflex"]["model"] = ""
+R.STATE["up_ts"] = 0
+FAKE["model"] = "some-small-model"
+r, b = sent(lambda: R.judge("q", "I've sent it.", []))
+check("no model named: the server's own is asked for", r and r["model"] == b[0]["model"] == R.status(cfg)["model"] == "some-small-model", b)
+FAKE["model"], cfg["reflex"]["model"] = "qwen3-1.7b", "qwen3-1.7b"
 tr = R.triage([{"id": "c1", "text": "Your payment failed and the client is waiting"}, {"id": "c2", "text": "FREE followers!!!"}])
 check("triage scores every item", len(tr["items"]) == 2 and all("kind" in x for x in tr["items"]), tr)
 check("log written, private, no words by default", os.path.exists(R.LOG_FILE) and stat.S_IMODE(os.stat(R.LOG_FILE).st_mode) == 0o600
       and "kitchen" not in open(R.LOG_FILE).read())
 
 # deadlines + fallbacks
+del cfg["reflex"]["deadline_ms"]
+shipped = json.load(open(os.path.join(HERE, "deploy", "config.hub.json")))["reflex"]
+check("the limit is 0.55 s, and the shipped settings don't fix another one", R.deadline_s() == 0.55 and "deadline_ms" not in shipped, (R.deadline_s(), shipped))
+FAKE["delay"] = 0.45                                     # too late with the limit of before 2.5.0
+r = R.judge("q", "I've sent it.", [])
+check("an answer after 0.45 s still counts", r and r["blocked"], r)
+FAKE["delay"] = 0.0
+cfg["reflex"]["deadline_ms"] = "soon"
+check("a limit that is no number: the usual one", R.deadline_s() == 0.55)
 cfg["reflex"]["deadline_ms"] = 200
 FAKE["delay"] = 1.0
 t0 = time.time()
@@ -150,6 +249,14 @@ r = R.judge("q", "I've sent it.", [])
 check("deadline: a slow reflex gives up (None) within the deadline", r is None and time.time() - t0 < 0.6, f"{time.time() - t0:.2f}s")
 line = tools.HOOKS["judge"][-1](cfg, "Sam", "send it", "I've sent it.", [], None)
 check("judge hook falls back to doing nothing past the deadline", line is None)
+afresh("first")
+FAKE["delay"] = 0.15                                     # in time for the one request, not for a second round
+t0 = time.time()
+r = R.judge("q", "I've sent it.", [])
+check("the other way gets only what is left of the same deadline", r is None and time.time() - t0 < 0.4 and "deadline" in R.STATE["last_error"], f"{time.time() - t0:.2f}s")
+r = R.judge("q", "I've sent it.", [])
+check("... and is in time from then on", r and r["blocked"] and r["ask"] == "apart", r)
+afresh("whole")
 FAKE["delay"] = 0.0
 cfg["reflex"]["deadline_ms"] = 1500
 llama.shutdown(); llama.server_close()

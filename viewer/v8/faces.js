@@ -18,10 +18,14 @@ const ready = (async () => {
 })();
 
 /** The film of the chosen face (or its picture, when films won't play) and where its mouth is, as parts of the width and height. */
+const films = {};
 async function media() {
   await ready;
   const f = byId(mine.face) || { id: "glass-man", mouth: [.502, .663], eyes: [.348, .641, .421] };
-  const video = Object.assign(document.createElement("video"), { muted: true, playsInline: true, loop: true, src: `/faces/${f.id}.mp4` });
+  const video = Object.assign(document.createElement("video"), { muted: true, playsInline: true, loop: true });
+  // as a whole file: what a <video> fetches by itself, in pieces, the browser doesn't keep, and it came anew at every visit
+  films[f.id] ||= fetch(`/faces/${f.id}.mp4`).then((r) => (r.ok ? r.blob() : Promise.reject(r.status))).then((b) => URL.createObjectURL(b));
+  films[f.id].then((at) => { video.src = at; }, () => { delete films[f.id]; video.onerror?.(); });
   const plays = await new Promise((ok) => { video.onloadeddata = () => ok(true); video.onerror = () => ok(false); setTimeout(ok, 4000, false); });
   const still = plays ? null : await fetch(`/faces/${f.id}.jpg`).then((r) => r.blob()).then(createImageBitmap).catch(() => null);
   if (plays) video.play().catch(() => {});

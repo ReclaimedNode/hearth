@@ -10,7 +10,7 @@
     phone only, answers them as if typed on the page (same tools, same yes-before-acting, a child's same limits) and
     texts the answer back. Anyone else's texts are never fetched. "replies": false switches it off.
   * Reminders: "text me at 5 to ..." goes out as an iMessage to the person's own phone (the reminder clock's "text").
-Config (written by deploy/imessage/set_texts.py): "texts": {"imessage": {"url": "http://192.168.1.6:4790", "token": "..."}}
+Config (written by deploy/imessage/set_texts.py): "texts": {"imessage": {"url": "http://192.168.1.60:4790", "token": "..."}}
 """
 import json
 import re

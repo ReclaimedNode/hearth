@@ -41,8 +41,8 @@ It goes back by itself, to the commit the clone was on, and installs that again,
 
 - the installer stops with an error, or
 - Hearth does not answer within 90 seconds of the installer finishing, or
-- preflight has a failure **it did not have before the update**. A failure that was already there (the Mac Studio is
-  off, say) is not the new version's fault: the update stays and Hearth tells you what is failing.
+- preflight has a failure **it did not have before the update**. A failure that was already there (a model server
+  is off, say) is not the new version's fault: the update stays and Hearth tells you what is failing.
 
 If going back fails too, Hearth (if it is up) says so, and it needs you: `cd ~/hearth && ./deploy/update.sh`.
 

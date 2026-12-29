@@ -1,0 +1,19 @@
+#name Planter with a Saucer
+#say A pot with eight soft ribs and holes in the bottom, and a saucer that catches the water.
+#try make it taller | thicker walls | bigger
+#code
+units("mm")
+h = 85          # Height
+r0 = 36         # Radius at the foot
+r1 = 50         # Radius at the rim
+wall = 2.6      # Wall
+
+def _ring(r, wave) = [((r + wave * cos(8 * a * pi / 48)) * cos(a * pi / 48), (r + wave * cos(8 * a * pi / 48)) * sin(a * pi / 48)) for a in range(96)]
+_out = loft([(0, _ring(r0, 1.2)), (h * 0.35, _ring(r0 + 9, 2.2)), (h * 0.75, _ring(r1 - 1, 1.6)), (h, _ring(r1, 0.4))])
+_in = loft([(4, _ring(r0 - wall - 2, 0)), (h * 0.35, _ring(r0 + 9 - wall - 2, 0)), (h * 0.75, _ring(r1 - 1 - wall - 1.6, 0)), (h + 1, _ring(r1 - wall, 0))])
+pot = _out | cut(_in) | cut([cyl(3, 12, at=(18 * cos(i * 2 * pi / 5), 18 * sin(i * 2 * pi / 5), 0)) for i in range(5)]) | align_z0(4)
+  | mat("pot", color=(0.80, 0.42, 0.28), roughness=0.8)
+saucer = revolve([(0, 0), (r0 + 16, 0), (r0 + 22, 14), (r0 + 19.6, 14), (r0 + 14.2, 2.4), (0, 2.4)], segs=72)
+  | add([box(26, 3, 2, at=(25 * cos(i * pi / 3), 25 * sin(i * pi / 3), 0), rot=(0, 0, 60 * i), z0=2) for i in range(6)])
+  | mat("saucer", color=(0.36, 0.50, 0.42), roughness=0.8)
+#end

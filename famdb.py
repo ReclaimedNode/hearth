@@ -2,7 +2,7 @@
 """famdb: the family database, on PostgreSQL (pgwire) or on SQLite files on this machine (1.23.0). Standard library only.
 
 A "database" block in the family's config picks the backend by its URL:
-    {"url": "postgresql://jarvis_family_rw@192.168.1.206:5432/jarvis_family", "password": "..."}   PostgreSQL
+    {"url": "postgresql://jarvis_family_rw@192.168.1.20:5432/jarvis_family", "password": "..."}   PostgreSQL
     {"url": "sqlite:///var/lib/hearth-family/shared/shared.db", "readonly": true}                       SQLite (no password)
     {"url": "sqlite:///var/lib/hearth-family/door/door.db", "attach": "/var/lib/hearth-family/shared/shared.db"}   the front door
 
@@ -24,7 +24,7 @@ import urllib.parse
 
 # On SQLite these live in shared.db (everyone's Jarvis may open it); the rest only in the front door's door.db.
 SHARED_TABLES = ("family_notes", "family_limits", "family_phone_public", "family_address", "family_pronoun", "family_assistant", "family_member_brains")
-DOOR_TABLES = ("family_accounts", "family_sessions", "family_phone", "family_brains", "family_brain_access")
+DOOR_TABLES = ("family_accounts", "family_sessions", "family_phone", "family_brains", "family_brain_access", "family_money")
 _CREATE = re.compile(r"^\s*create\s+table\s+if\s+not\s+exists\s+(\w+)", re.I)
 
 

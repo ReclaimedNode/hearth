@@ -18,8 +18,8 @@ export class Shelf {
   async load(now = false) {
     if (!now && performance.now() - this.at < FRESH) return this.builds;
     try {
-      const { builds } = await (await fetch("/fable/shelf", { cache: "no-store" })).json();
-      if (Array.isArray(builds)) { this.builds = builds; this.at = performance.now(); }
+      const { builds, doing } = await (await fetch("/fable/shelf", { cache: "no-store" })).json();
+      if (Array.isArray(builds)) { this.builds = builds; this.doing = doing; this.at = performance.now(); }
     } catch { /* the hub is restarting: what we know already will do */ }
     return this.builds;
   }

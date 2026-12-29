@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab · Jarvis</title>
+<!--STAGE-KIT-->
+<!--
+  The Lab's room: the page inside the sandboxed frame in which a simulation runs. Written for this project.
+
+  A simulation is JavaScript that a model wrote, so the room gives it nothing: no origin, no network, no storage, no way to the page
+  around it (the frame's sandbox and the policy in lab_link.py see to that). It gets two things, THREE and LAB, and LAB does whatever is
+  the same in every simulation: the canvas, the camera, the clock, the glow, sliding and turning the picture, and the controls, which
+  the desk draws in its own style. So the model writes the subject and nothing around it, and a small model at home can do that too.
+
+    out   {type: "lab-room", ev, ...}   controls · numbers · caption · ready · error · shot · escape
+    in    {type: "lab-cmd", cmd, ...}   set {name, value} · press {name} · pause {on} · center · shot {width}
+-->
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #05070a; color: #a9b0b6; font: 15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+</style>
+</head>
+<body>
+<script type="application/json" id="code"><!--CODE--></script>
+<script>
+"use strict";
+for (const n of ["RTCPeerConnection", "webkitRTCPeerConnection"]) try { Object.defineProperty(window, n, { value: undefined }); } catch { /* it isn't there */ }      // the one way out that no policy shuts (sealed.py)
+(() => {
+  const { THREE, createWorld } = window.__WORKSHOP_KIT || {}, kit = createWorld && createWorld.lab;
+  const tell = (ev, more) => parent.postMessage({ type: "lab-room", ev, ...more }, "*");
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v)), words = (v, most) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, most);
+  const wide = () => Math.max(1, innerWidth), high = () => Math.max(1, innerHeight);
+
+  /* ---------------------------------------------------------------- when something goes wrong: said once, then the clock stops */
+  let broken = false, running = false;
+  const HEAD = 2;                                       // lines the browser puts in front of the code of new Function
+  function fail(error) {
+    if (broken) return;
+    broken = true;
+    const stack = String(error?.stack || ""), at = /simulation\.js:(\d+)/.exec(stack);
+    tell("error", { message: words(error?.message || error, 600), line: at ? Math.max(1, Number(at[1]) - HEAD) : 0, ran: running });
+  }
+  addEventListener("error", (e) => fail(e.error || e.message));
+  addEventListener("unhandledrejection", (e) => fail(e.reason));
+
+  /* ---------------------------------------------------------------- controls: registered here, drawn by the desk */
+  const controls = new Map(), numbers = [];
+  let listed = 0;
+  const publish = () => { cancelAnimationFrame(listed); listed = requestAnimationFrame(() => tell("controls", { list: [...controls.values()].map((c) => ({ ...c.card, value: c.handle?.value })) })); };
+  function control(kind, name, card, clean, value, changed) {
+    if (controls.size >= 10 && !controls.has(String(name))) throw new Error("no more than 10 controls");
+    const listeners = typeof changed === "function" ? [changed] : [];
+    let now = clean(value);
+    const handle = { get value() { return now; }, set value(v) { const next = clean(v); if (next === now) return; now = next; for (const f of listeners) f(now); publish(); }, onChange(f) { listeners.push(f); return handle; } };
+    controls.set(words(name, 40), { card: { kind, name: words(name, 40), label: words(card.label || name, 48), ...card.more }, handle });
+    publish();
+    return handle;
+  }
+  function slider(name, o = {}, changed) {
+    let lo = Number(o.min ?? 0), hi = Number(o.max ?? 1);
+    if (!(hi > lo)) [lo, hi] = [0, 1];
+    const step = Number(o.step) > 0 ? Number(o.step) : (hi - lo) / 100;
+    const clean = (v) => { const n = Number(v); return Number.isFinite(n) ? clamp(n, lo, hi) : lo; };
+    return control("slider", name, { label: o.label, more: { min: lo, max: hi, step, unit: words(o.unit, 24) } }, clean, o.value ?? (lo + hi) / 2, changed);
+  }
+  const toggle = (name, o = {}, changed) => control("toggle", name, { label: o.label }, Boolean, o.value ?? false, changed);
+  function choice(name, o = {}, changed) {
+    const options = (o.options || []).slice(0, 6).map((x) => words(x, 28));
+    return control("choice", name, { label: o.label, more: { options } }, (v) => (options.includes(String(v)) ? String(v) : options[0]), o.value ?? options[0], changed);
+  }
+  function button(name, o = {}, pressed) {
+    if (typeof o === "function") { pressed = o; o = {}; }
+    controls.set(words(name, 40), { card: { kind: "button", name: words(name, 40), label: words(o.label || name, 48) }, press: pressed });
+    publish();
+  }
+  const number = (label, read) => { if (numbers.length < 6) numbers.push({ label: words(label, 40), read }); };
+  let lastNumbers = "";
+  setInterval(() => {
+    if (!running || broken) return;
+    try {
+      const list = numbers.map((n) => { const v = n.read(); return { label: n.label, value: words(typeof v === "number" ? Number(v.toPrecision(4)).toLocaleString("en-US", { maximumSignificantDigits: 4 }) : v, 40) }; });
+      const key = JSON.stringify(list);
+      if (key !== lastNumbers) { lastNumbers = key; tell("numbers", { list }); }
+    } catch (e) { fail(e); }
+  }, 250);
+
+  /* ---------------------------------------------------------------- the picture: slid with the right button, in every simulation the same way */
+  const pan = { x: 0, y: 0 }, turn = { x: 0, y: 0 }, view = { zoom: 1, sharp: Math.min(devicePixelRatio || 1, 2) };
+  // Up to three pictures lie on top of each other: a shader behind, the scene, a flat drawing in front. The upper ones only add their light, so their dark ground lets the lower show.
+  const layers = {}, ORDER = ["shader", "scene", "flat"], pictures = () => ORDER.map((k) => layers[k]).filter(Boolean);
+  let holding = null, lastRight = 0, touchedAt = -1e9;
+  addEventListener("contextmenu", (e) => e.preventDefault());
+  addEventListener("pointerdown", (e) => {
+    touchedAt = performance.now();
+    if (e.button !== 2 && !(e.button === 0 && e.shiftKey)) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    if (e.button === 2 && performance.now() - lastRight < 350) { pan.x = pan.y = 0; }
+    lastRight = performance.now(); holding = { id: e.pointerId, x: e.clientX - pan.x, y: e.clientY - pan.y };
+  }, true);
+  addEventListener("pointermove", (e) => {
+    if (!holding || e.pointerId !== holding.id) return;
+    e.stopImmediatePropagation();
+    pan.x = clamp(e.clientX - holding.x, -.85 * wide(), .85 * wide()); pan.y = clamp(e.clientY - holding.y, -.85 * high(), .85 * high());
+  }, true);
+  for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, (e) => { if (holding && e.pointerId === holding.id) { holding = null; e.stopImmediatePropagation(); } }, true);
+  addEventListener("keydown", (e) => { if (e.key === "Escape") tell("escape"); });
+
+  function canvas() { const c = document.createElement("canvas"); c.tabIndex = -1; document.body.append(c); return c; }
+  /** Put a picture in its place. The scene gets the pointer, because its camera is what one wants to turn; without a scene the uppermost does. */
+  function lay(kind, picture) {
+    layers[kind] = picture; picture.size();
+    const all = pictures(), hand = layers.scene || all[all.length - 1];
+    all.forEach((l, i) => Object.assign(l.canvas.style, { zIndex: i, mixBlendMode: i ? "screen" : "normal", pointerEvents: l === hand ? "auto" : "none" }));
+    if (running) for (const l of all) l.size();
+  }
+  /** Turning and zooming for the pictures that have no camera of their own. */
+  function byHand(c) {
+    let from = null;
+    c.addEventListener("pointerdown", (e) => { from = { x: e.clientX, y: e.clientY }; c.setPointerCapture(e.pointerId); });
+    c.addEventListener("pointermove", (e) => { if (!from) return; turn.x += (e.clientX - from.x) / high() * 3; turn.y = clamp(turn.y + (e.clientY - from.y) / high() * 3, -1.5, 1.5); from = { x: e.clientX, y: e.clientY }; });
+    for (const ev of ["pointerup", "pointercancel"]) c.addEventListener(ev, () => { from = null; });
+    c.addEventListener("wheel", (e) => { e.preventDefault(); view.zoom = clamp(view.zoom * Math.exp(-e.deltaY * .0012), .2, 12); }, { passive: false });
+  }
+  function webgl(options) {
+    const renderer = new THREE.WebGLRenderer({ canvas: canvas(), antialias: true, powerPreference: "high-performance", ...options });
+    const cv = renderer.domElement;
+    cv.addEventListener("webglcontextlost", () => tell("note", { what: "the graphics card dropped the picture" }));
+    addEventListener("pagehide", () => { try { renderer.forceContextLoss(); } catch { /* it is gone already */ } });      // give the graphics memory back at once
+    renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+      const log = [gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment), gl.getProgramInfoLog(program)].filter((s) => s && s.trim())[0] || "", line = Number(/ERROR: \d+:(\d+)/.exec(log)?.[1]);
+      const source = gl.getShaderSource(/fragment/i.test(log) || gl.getShaderInfoLog(fragment)?.trim() ? fragment : vertex) || "", bad = line ? source.split("\n")[line - 1] : "";
+      fail(new Error(`a shader did not compile: ${log.slice(0, 300)}${bad ? ` In this line: ${bad.trim().slice(0, 160)}` : ""}`));
+    };
+    return renderer;
+  }
+
+  // Brains think of a wide window. In a narrow one the camera steps back as far as it takes for the same width to be seen.
+  const WIDE = 1.2, narrow = () => Math.min(1, wide() / high() / WIDE);
+  /** A 3D scene with a camera that can be turned, glow, and film-like tones. */
+  function scene(o = {}) {
+    if (layers.scene) return layers.scene.given;
+    const world = new THREE.Scene(), renderer = webgl(), camera = new THREE.PerspectiveCamera(o.fov || 45, wide() / high(), .01, 5000);
+    world.background = new THREE.Color(o.background ?? "#05070a");
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = o.exposure ?? 1;
+    camera.position.set(...(o.camera || [0, 3, 9]));
+    const orbit = new kit.OrbitControls(camera, renderer.domElement);
+    orbit.target.set(...(o.look || [0, 0, 0])); orbit.enableDamping = true; orbit.enablePan = false; orbit.minDistance = .05; orbit.maxDistance = camera.position.distanceTo(orbit.target) * 8; orbit.update();
+    const drift = Number(o.drift ?? .35), composer = new kit.EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+    composer.addPass(new kit.RenderPass(world, camera));
+    const bloom = new kit.UnrealBloomPass(new THREE.Vector2(256, 256), Number(o.bloom ?? .5), .6, .72);
+    if (o.bloom !== 0) composer.addPass(bloom);
+    composer.addPass(new kit.OutputPass());
+    const given = { scene: world, camera, renderer, controls: orbit, bloom };
+    // a careful photographer: when a good part of the picture is burnt out to white, the light and the glow are taken back until one sees something again; a picture that is nearly black gets more
+    const meter = document.createElement("canvas"), eye = (meter.width = meter.height = 48, meter.getContext("2d", { willReadFrequently: true })), light = { by: 1, want: 1, at: 0, again: 0 };
+    const measure = (now) => {
+      if (now - light.at < 300) return;
+      light.at = now; eye.fillRect(0, 0, 48, 48); eye.drawImage(renderer.domElement, 0, 0, 48, 48);
+      const d = eye.getImageData(0, 0, 48, 48).data, tones = new Uint32Array(256); let white = 0;
+      for (let i = 0; i < d.length; i += 4) { if (Math.min(d[i], d[i + 1], d[i + 2]) > 232) white++; tones[Math.max(d[i], d[i + 1], d[i + 2])]++; }
+      let top = 255, seen = 0; while (top > 0 && (seen += tones[top]) < 23) top--;                                  // the hundredth part that is brightest
+      const way = white > 92 ? -1 : top < 80 && light.want < 2.4 ? 1 : 0;                                            // more than 4 % white, or nothing brighter than a third
+      light.again = way && Math.sign(light.again) === way ? light.again + way : way;
+      if (light.again <= -2) light.want = Math.max(.22, light.want * (white > 350 ? .72 : .85)); else if (light.again >= 5) light.want = Math.min(2.4, light.want * 1.12);
+    };
+    lay("scene", {
+      canvas: renderer.domElement, given,
+      size() { renderer.setPixelRatio(view.sharp); renderer.setSize(wide(), high(), false); composer.setPixelRatio(view.sharp); composer.setSize(wide(), high()); camera.aspect = wide() / high(); camera.zoom = narrow(); camera.updateProjectionMatrix(); },
+      draw() {
+        orbit.autoRotate = drift !== 0 && performance.now() - touchedAt > 7000; orbit.autoRotateSpeed = drift; orbit.update();
+        if (pan.x || pan.y) camera.setViewOffset(wide(), high(), -pan.x, -pan.y, wide(), high()); else if (camera.view?.enabled) camera.clearViewOffset();
+        light.by += (light.want - light.by) * .12;
+        const given = renderer.toneMappingExposure, glow = bloom.strength;
+        renderer.toneMappingExposure = given * light.by; bloom.strength = glow * Math.min(1, light.by * light.by); composer.render();
+        renderer.toneMappingExposure = given; bloom.strength = glow; layers.scene.light = light.by; measure(performance.now());
+      },
+    });
+    return given;
+  }
+
+  // every shader can use these; what isn't used costs nothing
+  const GIVEN = `
+float labHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float labHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float labNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(labHash(i), labHash(i + vec2(1, 0)), f.x), mix(labHash(i + vec2(0, 1)), labHash(i + vec2(1, 1)), f.x), f.y); }
+float labNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(labHash(i), labHash(i + vec3(1, 0, 0)), f.x), mix(labHash(i + vec3(0, 1, 0)), labHash(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(labHash(i + vec3(0, 0, 1)), labHash(i + vec3(1, 0, 1)), f.x), mix(labHash(i + vec3(0, 1, 1)), labHash(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+float labFbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * labNoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.1; a *= 0.5; } return s; }
+float labFbm(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * labNoise(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+vec3 labHeat(float kelvin) { float t = clamp(kelvin, 600.0, 30000.0) / 100.0;
+  vec3 c = vec3(t <= 66.0 ? 1.0 : 1.293 * pow(t - 60.0, -0.1332), t <= 66.0 ? 0.3901 * log(t) - 0.6318 : 1.1299 * pow(t - 60.0, -0.0755), t >= 66.0 ? 1.0 : t <= 19.0 ? 0.0 : 0.5432 * log(t - 10.0) - 1.1963);
+  return pow(clamp(c, 0.0, 1.0), vec3(2.2)) * clamp((kelvin - 500.0) / 1500.0, 0.05, 1.0); }
+vec3 labStars(vec3 d) { vec3 c = vec3(0.0);
+  for (int k = 0; k < 2; k++) { float n = k == 0 ? 60.0 : 140.0; vec2 q = vec2(atan(d.z, d.x) / 3.1416, asin(clamp(d.y, -1.0, 1.0)) / 3.1416) * n, i = floor(q), f = fract(q) - 0.5; float h = labHash(i + float(k) * 17.0);
+    if (h > 0.86) { vec2 o = vec2(labHash(i + 3.1), labHash(i + 7.7)) * 0.6 - 0.3; float s = max(0.0, 1.0 - length((f - o) * vec2(cos(asin(clamp(d.y, -1.0, 1.0))), 1.0)) * (k == 0 ? 9.0 : 6.0)); c += s * s * mix(vec3(1.0, 0.75, 0.55), vec3(0.65, 0.8, 1.0), labHash(i + 1.3)) * (h - 0.86) * 7.0; } }
+  float b = exp(-pow(dot(d, normalize(vec3(0.3, 1.0, 0.25))) * 3.6, 2.0)), u = labNoise(d * 5.0) * 0.6 + labNoise(d * 13.0) * 0.4; return c + b * u * u * vec3(0.05, 0.055, 0.085); }
+`;
+  /** One shader over the whole window: glsl holds  vec3 picture(vec2 p)  and whatever that needs. */
+  function shader(glsl, uniforms = {}) {
+    if (layers.shader) throw new Error("LAB.shader may be used only once: put both pictures into one  vec3 picture(vec2 p)");
+    const own = {}, types = [];
+    for (const [name, value] of Object.entries(uniforms)) {
+      own[name] = value && typeof value === "object" && "value" in value ? value : { value };
+      const v = own[name].value;
+      types.push(`uniform ${v?.isTexture ? "sampler2D" : v?.isVector2 ? "vec2" : v?.isVector3 || v?.isColor ? "vec3" : v?.isVector4 ? "vec4" : typeof v === "boolean" ? "bool" : "float"} ${name};`);
+    }
+    const all = { ...own, uTime: { value: 0 }, uSize: { value: new THREE.Vector2(1, 1) }, uTurn: { value: new THREE.Vector2() }, uPan_: { value: new THREE.Vector2() }, uZoom_: { value: 1 } };
+    const declared = types.filter((t) => !new RegExp(`uniform\\s+\\w+\\s+${t.split(" ")[2].slice(0, -1)}\\s*;`).test(glsl)).join("\n");
+    const given = ["float uTime", "vec2 uSize", "vec2 uTurn"].filter((u) => !new RegExp(`uniform\\s+${u.replace(" ", "\\s+")}\\s*;`).test(glsl)).map((u) => `uniform ${u};`).join("\n");
+    // a helper may stand below the place where it is used: every plain function is announced first
+    const KIND = "(?:void|float|int|bool|vec[234]|mat[234])", bare = String(glsl).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+    const ahead = [...new Set([...bare.matchAll(new RegExp(`(?:^|[;}\\n])\\s*(${KIND}\\s+\\w+\\s*\\(((?:\\s*(?:const\\s+)?(?:in\\s+|out\\s+|inout\\s+)?${KIND}\\s+\\w+\\s*,?)*)\\s*\\))\\s*(?=\\{)`, "g"))].map((m) => m[1].replace(/\s+/g, " ") + ";"))].join("\n");
+    const material = new THREE.ShaderMaterial({ uniforms: all, depthTest: false, depthWrite: false, toneMapped: false,
+      vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      fragmentShader: `${given}\n${GIVEN}\nuniform vec2 uPan_;\nuniform float uZoom_;\n${declared}\n${ahead}\n${glsl}\nvoid main() { vec2 p = (2.0 * (gl_FragCoord.xy - uPan_) - uSize) / uSize.y / uZoom_; gl_FragColor = vec4(pow(1.0 - exp(-1.3 * max(picture(p), 0.0)), vec3(1.0 / 2.2)), 1.0); }` });
+    const renderer = webgl({ antialias: false }), world = new THREE.Scene(), camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+    sheet.frustumCulled = false; world.add(sheet); byHand(renderer.domElement);
+    lay("shader", {
+      canvas: renderer.domElement,
+      size() { renderer.setPixelRatio(Math.min(view.sharp, 1.5)); renderer.setSize(wide(), high(), false); renderer.getDrawingBufferSize(all.uSize.value); },
+      draw() { const k = renderer.getPixelRatio(); all.uTime.value = clock.t; all.uTurn.value.set(turn.x, turn.y); all.uPan_.value.set(pan.x * k, -pan.y * k); all.uZoom_.value = view.zoom * narrow(); renderer.render(world, camera); },
+    });
+    return { uniforms: all, renderer };
+  }
+
+  /** A flat drawing: paint(g, w, h) draws round the middle of the window, in pixels, y downwards. */
+  function flat(paint, o = {}) {
+    const sheet = { get g() { return layers.flat.g; }, get w() { return wide(); }, get h() { return high(); } };
+    if (typeof paint !== "function") throw new Error("LAB.flat needs a function (g, w, h) => { ... }");
+    if (layers.flat) { layers.flat.painters.push(paint); return sheet; }              // a second drawing goes on the same sheet
+    const c = canvas(), g = c.getContext("2d");
+    byHand(c);
+    const painters = [paint];
+    lay("flat", {
+      canvas: c, g, painters,
+      size() { c.width = Math.round(wide() * view.sharp); c.height = Math.round(high() * view.sharp); },
+      draw() {
+        g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; g.shadowBlur = 0;
+        if (o.keep) { g.globalAlpha = clamp(Number(o.keep), .005, 1); } g.fillStyle = o.background || "#05070a"; g.fillRect(0, 0, c.width, c.height); g.globalAlpha = 1;
+        const k = view.sharp * view.zoom; g.setTransform(k, 0, 0, k, c.width / 2 + pan.x * view.sharp, c.height / 2 + pan.y * view.sharp);
+        for (const p of painters) { g.save(); p(g, wide(), high()); g.restore(); }
+      },
+    });
+    return sheet;
+  }
+
+  /* ---------------------------------------------------------------- things nearly every simulation needs */
+  /** Many round glowing points in one object. After changing .position, .color or .size call .update(). */
+  function glow(count, o = {}) {
+    const n = Math.round(clamp(Number(count) || 1, 1, 200000)), position = new Float32Array(3 * n), color = new Float32Array(3 * n), size = new Float32Array(n).fill(1), base = new THREE.Color(o.color ?? "#9fd8ff");
+    for (let i = 0; i < n; i++) base.toArray(color, 3 * i);
+    const geometry = new THREE.BufferGeometry(), put = (name, a, k) => { const b = new THREE.BufferAttribute(a, k); b.setUsage(THREE.DynamicDrawUsage); geometry.setAttribute(name, b); return b; };
+    const all = [put("position", position, 3), put("color", color, 3), put("size", size, 1)];
+    const material = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true, uniforms: { uBig: { value: Number(o.size ?? .06) }, uTall: { value: 1 }, uBright: { value: Number(o.brightness ?? 1) } },
+      vertexShader: "attribute float size; uniform float uBig, uTall; varying vec3 vC; void main() { vC = color; vec4 m = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * m; gl_PointSize = clamp(uBig * size * projectionMatrix[1][1] * uTall / max(-m.z, 0.001), 1.0, 96.0); }",
+      fragmentShader: "varying vec3 vC; uniform float uBright; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; float a = pow(1.0 - d, 2.2); gl_FragColor = vec4(vC * uBright * a, a); }" });
+    // brains also write tint.r[i] and at.x[i]: that works as well
+    for (const [a, names] of [[position, "xyz"], [color, "rgb"]]) [...names].forEach((name, k) => { let one; Object.defineProperty(a, name, { get: () => one ??= new Proxy({}, { get: (_, i) => i === "length" ? n : a[3 * i + k], set: (_, i, v) => { a[3 * i + k] = v; return true; } }) }); });
+    const points = new THREE.Points(geometry, material);
+    points.frustumCulled = false; points.onBeforeRender = (r) => { material.uniforms.uTall.value = r.domElement.height / 2; };
+    return Object.assign(points, { count: n, at: position, tint: color, big: size, update() { for (const a of all) a.needsUpdate = true; return points; } });
+  }
+  /** Soft noise, 0 to 1, the same every time: for wind, clouds, wobbling and rough ground. */
+  const mix32 = (x, y, z) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1440662683); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  function noise(x, y = 0, z = 0) {
+    const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), f = (t) => t * t * (3 - 2 * t), u = f(x - i), v = f(y - j), w = f(z - k), l = (a, b, t) => a + (b - a) * t;
+    return l(l(l(mix32(i, j, k), mix32(i + 1, j, k), u), l(mix32(i, j + 1, k), mix32(i + 1, j + 1, k), u), v), l(l(mix32(i, j, k + 1), mix32(i + 1, j, k + 1), u), l(mix32(i, j + 1, k + 1), mix32(i + 1, j + 1, k + 1), u), v), w);
+  }
+  /** The colour of something so hot that it glows, as a THREE.Color: 1000 deep red, 3000 orange, 6000 white, 12000 blue. */
+  function heat(kelvin, into) {
+    const t = clamp(Number(kelvin) || 0, 600, 30000) / 100, c = into || new THREE.Color();
+    const r = t <= 66 ? 255 : 329.7 * Math.pow(t - 60, -.1332), g = t <= 66 ? 99.47 * Math.log(t) - 161.12 : 288.12 * Math.pow(t - 60, -.0755), b = t >= 66 ? 255 : t <= 19 ? 0 : 138.52 * Math.log(t - 10) - 305.04;
+    return c.setRGB(clamp(r, 0, 255) / 255, clamp(g, 0, 255) / 255, clamp(b, 0, 255) / 255, THREE.SRGBColorSpace).multiplyScalar(clamp((kelvin - 500) / 1500, .08, 1));
+  }
+  /** Good light for solid things: a warm key light with soft shadows, a cool rim, and an environment that metal and glass can reflect. */
+  const MOODS = {      // key, its strength, rim, its strength, how much is reflected, and the sky that is reflected: at the horizon, above, below
+    studio: ["#fff1de", 2.6, "#9db6ff", 1.1, 1.15, "#1a1f29", "#07090d", "#0a0a0b"], sun: ["#fff6ea", 3.8, "#7d9ad6", .5, .8, "#b9cbe0", "#23518f", "#2a2723"],
+    dusk: ["#ff9a55", 2.6, "#6f86c8", .8, 1, "#e8743a", "#101d42", "#0a0b10"], night: ["#cfe0ff", 1.1, "#7f98d8", .7, .9, "#2b3f66", "#060a16", "#050608"] };
+  function light(mood = "studio", o = {}) {
+    const { scene: world, renderer } = scene(), [warm, key, cool, rim, around, horizon, above, below] = MOODS[mood] || MOODS.studio, k = Number(o.strength ?? 1), size = Number(o.size ?? 8);
+    const from = new THREE.DirectionalLight(o.color || warm, key * k), back = new THREE.DirectionalLight(cool, rim * k);
+    from.position.set(...(o.from || [5, 8, 6])).normalize().multiplyScalar(size * 3); back.position.set(-6, 3.5, -7).normalize().multiplyScalar(size * 3);
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; from.castShadow = true; from.shadow.mapSize.set(2048, 2048); from.shadow.bias = -.0004; from.shadow.normalBias = .02; from.shadow.radius = 5;
+    Object.assign(from.shadow.camera, { left: -size, right: size, top: size, bottom: -size, near: .1, far: size * 7 });
+    world.add(from, back, new THREE.HemisphereLight("#8fa6cc", "#1b1712", .22 * k));
+    // a small dark room with three lamps, only to be reflected
+    const room = new THREE.Scene(), box = new THREE.BoxGeometry(), lamp = (x, y, z, w, h, d, c, i) => { const m = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i) })); m.position.set(x, y, z); m.scale.set(w, h, d); room.add(m); };
+    const dome = new THREE.SphereGeometry(14, 48, 32), dp = dome.attributes.position, dc = new Float32Array(3 * dp.count), h0 = new THREE.Color(horizon), up = new THREE.Color(above), down = new THREE.Color(below), c = new THREE.Color();
+    for (let i = 0; i < dp.count; i++) { const y = dp.getY(i) / 14; c.copy(h0).lerp(y > 0 ? up : down, y > 0 ? 1 - Math.exp(-y * 5) : clamp(-y * 9, 0, 1)).toArray(dc, 3 * i); }
+    dome.setAttribute("color", new THREE.BufferAttribute(dc, 3)); room.add(new THREE.Mesh(dome, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+    if (MOODS[mood] && mood !== "studio") { const at = from.position.clone().normalize().multiplyScalar(12); lamp(at.x, at.y, at.z, 1.2, 1.2, 1.2, warm, mood === "night" ? 7 : 14); } else { lamp(4, 9, 4, 7, .1, 5, warm, 9); lamp(-9.5, 2, -3, .1, 7, 4, cool, 5); lamp(3, 1, 9.5, 9, 1.2, .1, "#ffffff", 2.5); lamp(9.5, 3, -5, .1, 8, 1.2, "#ffffff", 5); }
+    const made = new THREE.PMREMGenerator(renderer), map = made.fromScene(room, .035).texture; world.environment = map; world.environmentIntensity = around * k;
+    if (o.backdrop) { world.background = map; world.backgroundBlurriness = .25; world.backgroundIntensity = Number(o.backdrop) === 1 ? .5 : Number(o.backdrop); }
+    room.traverse((m) => m.material?.dispose()); box.dispose(); dome.dispose(); made.dispose();
+    return { key: from, rim: back };
+  }
+  /** Stars far away, few bright and many faint, with a dim band across. */
+  function sky(o = {}) {
+    const { scene: world } = scene(), n = Math.round(clamp(Number(o.count) || 5000, 100, 20000)), rnd = random(o.seed ?? 3), dots = glow(n, { size: 2.6, brightness: Number(o.brightness ?? .8) }), v = new THREE.Vector3(), c = new THREE.Color(), pole = new THREE.Vector3(.35, 1, .3).normalize();
+    for (let i = 0; i < n; i++) {
+      do { v.set(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1); } while (v.lengthSq() > 1 || v.lengthSq() < .05);
+      v.normalize(); if (i % 2) v.addScaledVector(pole, -v.dot(pole) * (.72 + .25 * rnd())).normalize();
+      v.multiplyScalar(420).toArray(dots.at, 3 * i); const bright = Math.pow(rnd(), 7);
+      heat(3200 + 9000 * rnd() * rnd(), c).multiplyScalar(.16 + .9 * bright).toArray(dots.tint, 3 * i); dots.big[i] = .45 + 1.7 * bright;
+    }
+    dots.renderOrder = -1; world.add(dots.update()); return dots;
+  }
+  /** Rough ground that catches the shadows and fades into the dark. */
+  function ground(o = {}) {
+    const { scene: world } = scene(), size = Number(o.size ?? 40), rough = Number(o.rough ?? (o.gloss ? 0 : .05)), g = new THREE.PlaneGeometry(size * 2, size * 2, 160, 160); g.rotateX(-Math.PI / 2);
+    const p = g.attributes.position, tint = new Float32Array(4 * p.count), c = new THREE.Color(o.color || "#1c1f24");
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z) / size, far = clamp(1 - r, 0, 1); p.setY(i, (noise(x * .7 + 50, z * .7 + 50) - .5) * rough * 2 + (noise(x * .16 + 9, z * .16 + 9) - .5) * rough * 9 * clamp(r * 4 - .5, 0, 1)); const k = o.gloss ? 1 : .7 + .6 * noise(x * 2.3 + 80, z * 2.3 + 80); tint.set([c.r * k, c.g * k, c.b * k, far * far * (3 - 2 * far)], 4 * i); }
+    g.setAttribute("color", new THREE.BufferAttribute(tint, 4)); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ vertexColors: true, transparent: true, specularIntensity: .4, roughness: Number(o.gloss) ? 1 - clamp(Number(o.gloss), 0, .9) : .95, metalness: 0, envMapIntensity: Number(o.gloss) ? .6 : .15 })); m.position.y = Number(o.y ?? 0); m.receiveShadow = true; world.add(m); return m;
+  }
+  /** Everything solid in the scene throws and catches shadows. Called for the first picture. */
+  function shadows(world) { world.traverse((m) => { if (m.isMesh && !m.material?.transparent && m.material?.isMeshStandardMaterial) { if (!m.userData.asked) { m.userData.asked = true; m.castShadow = m.castShadow || !(m.geometry?.type === "PlaneGeometry"); m.receiveShadow = true; } } }); }
+  /** A rod between two points that move: call .join(a, b) with two Vector3 before each picture. */
+  function rod(radius = .05, material) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 1, 20), material || new THREE.MeshStandardMaterial({ color: "#9aa7b4", metalness: .8, roughness: .35 })), up = new THREE.Vector3(0, 1, 0), way = new THREE.Vector3();
+    m.join = (a, b) => { way.subVectors(b, a); const length = way.length(); m.position.addVectors(a, b).multiplyScalar(.5); m.scale.y = Math.max(length, 1e-6); if (length > 1e-9) m.quaternion.setFromUnitVectors(up, way.divideScalar(length)); return m; };
+    return m;
+  }
+  const random = (seed = 1) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+
+  /* ---------------------------------------------------------------- the clock */
+  const STEP = 1 / 120, MOST = 10;                      // seconds of one step, and how many a picture may make up for
+  const clock = { t: 0, paused: false, owed: 0, last: 0, slow: 0 }, steps = [], frames = [];
+  const step = (f) => { steps.push(f); }, frame = (f) => { frames.push(f); };
+  let drawn = 0;
+  function tick(now) {
+    if (broken) return;
+    requestAnimationFrame(tick);
+    const passed = Math.min((now - (clock.last || now)) / 1000, .1);
+    clock.last = now;
+    try {
+      if (!clock.paused) {
+        clock.owed = Math.min(clock.owed + passed, STEP * MOST);
+        while (clock.owed >= STEP) { clock.owed -= STEP; clock.t += STEP; for (const f of steps) f(STEP, clock.t); }
+      }
+      for (const f of frames) f(clock.t, clock.paused ? 0 : passed);
+      for (const l of pictures()) l.draw();
+    } catch (e) { fail(e); return; }
+    if (broken) return;
+    if (wantsPhoto) { photograph(wantsPhoto.width, wantsPhoto.tag); wantsPhoto = null; }
+    if (passed > .05 && drawn > 30) tell("note", { what: `a frame took ${Math.round(passed * 1000)} ms` });
+    if (drawn < 2 && layers.scene?.given.renderer.shadowMap.enabled) shadows(layers.scene.given.scene);
+    if (++drawn === 2) { running = true; tell("ready"); }
+    // a computer that can't keep up gets a coarser picture, never a jerky one
+    clock.slow = passed > .034 ? clock.slow + 1 : Math.max(0, clock.slow - .5);
+    if (drawn > 30 && clock.slow > 40 && view.sharp > .6) { view.sharp = Math.max(.6, view.sharp * .75); clock.slow = 0; tell("note", { what: `coarser: ${view.sharp.toFixed(2)}` }); for (const l of pictures()) { l.size(); if (l !== layers.flat) l.draw(); } }      // a new size empties the picture: never show it empty
+  }
+  addEventListener("resize", () => { if (!broken) for (const l of pictures()) { l.size(); if (running && l !== layers.flat) l.draw(); } });
+
+  /* ---------------------------------------------------------------- what the desk may ask for */
+  let wantsPhoto = null;
+  /** Taken in tick(), of the frame that was just drawn: an extra drawing between two frames, and waiting for the graphics card, could be seen. */
+  function photograph(width, tag) {
+    const c = document.createElement("canvas"), g = c.getContext("2d");
+    c.width = clamp(Number(width) || 640, 64, 1600); c.height = Math.max(1, Math.round(c.width * high() / wide()));
+    pictures().forEach((l, i) => { g.globalCompositeOperation = i ? "screen" : "source-over"; g.drawImage(l.canvas, 0, 0, c.width, c.height); });
+    c.toBlob((blob) => { if (!blob) return; const r = new FileReader(); r.onload = () => tell("shot", { tag, image: String(r.result).split(",")[1] }); r.readAsDataURL(blob); }, "image/jpeg", .82);
+  }
+  const COMMANDS = {
+    set({ name, value }) { const c = controls.get(String(name)); if (c?.handle) c.handle.value = value; },
+    press({ name }) { controls.get(String(name))?.press?.(); },
+    pause({ on }) { clock.paused = !!on; clock.owed = 0; },
+    center() { pan.x = pan.y = turn.x = turn.y = 0; view.zoom = 1; },
+    shot({ width, tag }) { if (running) wantsPhoto = { width: Number(width) || 640, tag: words(tag, 12) }; },
+  };
+  addEventListener("message", (e) => {
+    if (e.source !== parent || e.data?.type !== "lab-cmd" || !Object.hasOwn(COMMANDS, e.data.cmd) || broken) return;
+    try { COMMANDS[e.data.cmd](e.data); } catch (error) { fail(error); }
+  });
+
+  /* ---------------------------------------------------------------- go */
+  const LAB = Object.freeze({
+    scene, shader, flat, glow, rod, light, sky, ground, noise, heat, step, frame, slider, toggle, choice, button, number, random, clamp, caption: (text) => tell("caption", { text: words(text, 160) }),
+    lerp: (a, b, k) => a + (b - a) * k, merge: (list) => kit.BufferGeometryUtils.mergeGeometries(list, false), get time() { return clock.t; }, get paused() { return clock.paused; },
+  });
+  if (!kit) { tell("error", { message: "the 3D kit is from an older release", line: 0, ran: false }); broken = true; return; }
+  tell("open");
+  try {
+    const code = JSON.parse(document.getElementById("code").textContent);
+    new Function("THREE", "LAB", `"use strict";${code}\n//# sourceURL=simulation.js`)(THREE, LAB);
+    if (!pictures().length) throw new Error("the code never called LAB.scene, LAB.shader or LAB.flat, so there is nothing to see");
+    requestAnimationFrame(tick);
+  } catch (e) { fail(e); }
+})();
+</script>
+</body>
+</html>

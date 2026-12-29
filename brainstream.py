@@ -26,6 +26,8 @@ import urllib.error
 import urllib.request
 
 import languard
+import money
+import standby
 
 LOCAL_MAX_TOKENS = 12000         # one answer from a LAN brain (config: <feature>.local_max_tokens, or the brain's "max_output")
 LOCAL_CONTEXT = 32768            # a LAN brain's window when the shelf entry does not say ("context")
@@ -38,10 +40,42 @@ DROP_ANTHROPIC = ("speed", "thinking", "effort", "format", "cache")
 DROP_OPENAI = ("usage", "format")
 
 
+ENDS = set()                     # (address, model) of the brains that have said at least once that an answer was over
+SILENT = set()                   # those that never say it
+ONLY = {}                        # (address, model) -> what its server doesn't take: "max_tokens" (it wants max_completion_tokens), "temperature"
+CUT = "the brain's server stopped in the middle of the answer"
+
+
+def habit(b):
+    return str((b or {}).get("base_url") or "").rstrip("/"), (b or {}).get("model")
+
+
+def suited(b, body):
+    """An OpenAI-style request the way this server takes it, as far as is known. Changes body, and returns it."""
+    not_taken = ONLY.get(habit(b), ())
+    if "max_tokens" in not_taken and "max_tokens" in body:
+        body["max_completion_tokens"] = body.pop("max_tokens")
+    if "temperature" in not_taken:
+        body.pop("temperature", None)
+    return body
+
+
+def learn(b, code, said):
+    """A server refused a request (400, 422). Does it say that it is only one of these two settings? Then it is remembered. -> worth asking again"""
+    low, key = str(said or "").lower(), habit(b)
+    if code not in (400, 422) or (b or {}).get("api") == "anthropic" or not re.search(r"unsupported|not support|unrecogni[sz]ed|unknown|not permitted|not allowed|unexpected|deprecated|only the default|instead", low):
+        return False
+    for name in ("max_tokens", "temperature"):
+        if re.search(rf"\b{name}\b", low) and name not in ONLY.get(key, ()):
+            ONLY[key] = {*ONLY.get(key, ()), name}
+            return True
+    return False
+
+
 # ---------------------------------------------------------------- which brain
 def is_cloud(b):
     """A brain that is not on the home network (the Messages API, or any address languard would not call LAN)."""
-    if (b or {}).get("api") == "anthropic":
+    if (b or {}).get("api") == "anthropic" or (b or {}).get("where") == "cloud":       # "where": a master said so, because its address is only a router at home
         return True
     url = str((b or {}).get("base_url") or "")
     with _LOCK:
@@ -295,6 +329,7 @@ def _request(b, body, dropped, local_max, context):
     if fmt and "format" not in dropped and b.get("json_schema") is not False:
         ob["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "schema": fmt.get("schema"), "strict": True}}
     ob.update(b.get("extra_body") or {})
+    suited(b, ob)
     headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
     return urllib.request.Request(base + "/chat/completions", data=json.dumps(ob).encode("utf-8"), headers=headers, method="POST")
 
@@ -314,7 +349,20 @@ def _unstreamed(anthropic, raw):
     text = (ch.get("message") or {}).get("content") or ""
     u = d.get("usage") or {}
     fin = {"stop": "end_turn", "length": "max_tokens", "content_filter": "refusal"}.get(ch.get("finish_reason"), ch.get("finish_reason"))
-    return (text, {"input_tokens": u.get("prompt_tokens") or 0, "output_tokens": u.get("completion_tokens") or 0}, fin) if text else None
+    return (text, {"input_tokens": u.get("prompt_tokens") or 0, "output_tokens": u.get("completion_tokens") or 0, **({"cached_tokens": n} if (n := money.before(u)) else {})}, fin) if text else None
+
+
+def _refusal(plain):
+    """A server sent no stream and no answer either. -> what it says is wrong, or None: it is an answer, only an empty one"""
+    try:
+        d = json.loads("\n".join(plain))
+    except ValueError:
+        d = None
+    if isinstance(d, dict) and d.get("error"):
+        return str(d["error"].get("message") if isinstance(d["error"], dict) else d["error"])[:200]
+    if not isinstance(d, dict) or not ("choices" in d or "content" in d):
+        raise standby.NoAnswer(standby.NONSENSE)
+    return None
 
 
 def _has(body, opt, anthropic):
@@ -336,7 +384,43 @@ def _has(body, opt, anthropic):
 
 # ---------------------------------------------------------------- the call
 def stream(b, body, on_text=None, on_think=None, should_stop=None, timeout=300, reason=None, name="",
-           local_max=None, context=None):
+           local_max=None, context=None, job=None, on_again=None, turn=None):
+    """One answer, as _stream describes it, from this brain or from another one at home when this one can't be reached or the month's money for paid ones is used up (standby.py). job: what it is
+    for (exam_link.py): one that did badly at that doesn't step in. "stood_in": the name of the one that did.
+    on_again: called when an answer that broke off begins anew, so that whoever listens (on_text) forgets the first piece. Without it, half an answer that was heard already stays, with an error, and
+    "broke": True.
+    turn: for whoever goes on after a broken line by himself (stage_build.unbroken). 0: the first try; 1: the same brain once more; 2: it broke off twice, so another one is asked at once, where there is one."""
+    anew = on_text is None or on_again is not None
+    need = {**standby.needs(body.get("messages"), _system_text(body.get("system"))), "job": job}
+    now, other, why = standby.ready(b or {}, **need)
+    if why:
+        return {"text": "", "usage": {}, "stop": None, "speed": "standard", "model": (b or {}).get("model"), "error": why, "secs": 0, "ttft": None, "brain": name, "local": False}
+    if turn == 2 and other is None:
+        other, now = standby.failed(now, standby.CutOff(CUT), **need) or (None, now)
+    for _ in range(4):
+        mine = now is b
+        r = _stream(now, body if mine else {**body, "model": now["model"]}, on_text, on_think, should_stop, timeout, reason, name if mine else other, local_max if mine else None, context if mine else None, on_again, turn)
+        trouble = r.pop("gone", None)
+        if standby.is_paid(now):
+            money.add(now, money.counted(r.get("usage"), need["letters"], r.get("text")), r.get("speed"))
+        if not r.get("error"):
+            standby.fine(now)
+        if not mine:
+            r["stood_in"], r["stood_in_label"] = other, standby.label(now)
+        if trouble is None or r.get("text") and not anew or should_stop and should_stop():
+            r["broke"] = trouble is not None and not (should_stop and should_stop())
+            return r
+        found = standby.failed(now, trouble, **need)
+        if found is None:
+            return r
+        other, now = found
+        if r.get("text") and on_again:
+            on_again()
+    return r
+
+
+def _stream(b, body, on_text=None, on_think=None, should_stop=None, timeout=300, reason=None, name="",
+           local_max=None, context=None, on_again=None, turn=None):
     """Send one request, read the answer as it streams.
     -> {"text", "usage" {input_tokens, output_tokens, ...}, "stop" ("end_turn" | "max_tokens" | "refusal" | "cancelled"),
         "speed", "model", "error", "secs", "ttft", "brain", "local"}"""
@@ -350,12 +434,13 @@ def stream(b, body, on_text=None, on_think=None, should_stop=None, timeout=300, 
     dropped = set(_DROPPED.get(key, ()))
     order = DROP_ANTHROPIC if anthropic else DROP_OPENAI
     tries, t_first, sped = 0, time.time(), False
+    anew, again = on_text is None or on_again is not None, False
     while True:
         t0 = time.time()
         out = dict(base, usage={})
         if anthropic and body.get("speed") and "speed" not in dropped:
             out["speed"] = body["speed"]
-        think = _Think()
+        think, over = _Think(), False                       # over: it said that this was the whole answer
         plain = []                                          # a server that ignored "stream" answers with one JSON document
         try:
             req = _request(b, body, dropped, local_max, context)
@@ -371,6 +456,7 @@ def stream(b, body, on_text=None, on_think=None, should_stop=None, timeout=300, 
                         continue
                     data = ln[5:].strip()
                     if data == "[DONE]":
+                        over = True
                         break
                     try:
                         ev = json.loads(data)
@@ -387,6 +473,8 @@ def stream(b, body, on_text=None, on_think=None, should_stop=None, timeout=300, 
                                 thought = d.get("thinking", "")
                         elif t == "message_start":
                             out["usage"].update((ev.get("message") or {}).get("usage") or {})
+                        elif t == "message_stop":
+                            over = True
                         elif t == "message_delta":
                             out["usage"].update(ev.get("usage") or {})
                             out["stop"] = (ev.get("delta") or {}).get("stop_reason") or out["stop"]
@@ -398,7 +486,7 @@ def stream(b, body, on_text=None, on_think=None, should_stop=None, timeout=300, 
                             out["error"] = str(e.get("message") if isinstance(e, dict) else e)[:200]
                         u = ev.get("usage")
                         if u:
-                            out["usage"].update({"input_tokens": u.get("prompt_tokens") or 0, "output_tokens": u.get("completion_tokens") or 0})
+                            out["usage"].update({"input_tokens": u.get("prompt_tokens") or 0, "output_tokens": u.get("completion_tokens") or 0, **({"cached_tokens": n} if (n := money.before(u)) else {})})
                         ch = (ev.get("choices") or [{}])[0]
                         d = ch.get("delta") or {}
                         thought = d.get("reasoning_content") or d.get("reasoning") or ""
@@ -428,6 +516,16 @@ def stream(b, body, on_text=None, on_think=None, should_stop=None, timeout=300, 
                     out["text"], out["ttft"] = text, round(time.time() - t0, 2)
                     if on_text and text:
                         on_text(text)
+                else:
+                    out["error"] = _refusal(plain)
+            out["ended"] = bool(over or out["stop"] and out["stop"] != "cancelled" or plain)       # did the server say that this was all of it
+            if over or out["stop"] and out["stop"] != "cancelled":
+                ENDS.add(habit(b))
+            elif not out["stop"] and not out["error"] and not plain:
+                if habit(b) in ENDS or not out["text"] or (anew and not again or turn == 0) and habit(b) not in SILENT:
+                    raise standby.CutOff(CUT)                  # the line just ended
+                if again or turn:
+                    SILENT.add(habit(b))                       # twice the same: this server never says when it is done, and isn't asked everything twice from now on
             if anthropic:
                 out["speed"] = out["usage"].get("speed") or out["speed"]
             elif not out["usage"].get("output_tokens"):       # the server sent no usage block: estimate, so receipts still tick
@@ -451,6 +549,8 @@ def stream(b, body, on_text=None, on_think=None, should_stop=None, timeout=300, 
                 sped = True                                    # fast mode has its own rate-limit pool: this once, standard speed
                 body = {k: v for k, v in body.items() if k != "speed"}
                 continue
+            if learn(b, e.code, msg):
+                continue
             too_long = re.search(r"context|too long|too many tokens|maximum.{0,20}length|exceeds", low)
             if e.code in (400, 422) and not too_long:
                 words = {"usage": "stream_options", "format": "output_config" if anthropic else "response_format",
@@ -460,9 +560,10 @@ def stream(b, body, on_text=None, on_think=None, should_stop=None, timeout=300, 
                 if nxt:
                     dropped.add(nxt)                           # kept for next time only if the retry then works (below)
                     continue
-            if e.code in (429, 500, 502, 503, 529) and tries < 2:
+            other = standby.gone(e) and not is_cloud(b) and standby.somebody(b)      # then it is asked once more, and not waited for
+            if e.code in (429, 500, 502, 503, 529) and tries < (1 if other else 2):
                 tries += 1
-                time.sleep(1.5 + tries * 2)
+                time.sleep(1.2 if other else 1.5 + tries * 2)
                 continue
             try:
                 err = json.loads(msg).get("error")
@@ -470,18 +571,27 @@ def stream(b, body, on_text=None, on_think=None, should_stop=None, timeout=300, 
             except Exception:  # noqa: BLE001
                 detail = msg
             who = "Claude" if anthropic else "the brain"
-            return dict(base, error=f"{who} said no ({e.code}): {str(detail)[:160]}", secs=round(time.time() - t_first, 2))
+            return dict(base, error=f"{who} said no ({e.code}): {str(detail)[:160]}", secs=round(time.time() - t_first, 2), **({"gone": e} if standby.gone(e) else {}))
         except languard.NotLocal as e:
-            return dict(base, error=f"blocked: {str(e)[:160]}", secs=round(time.time() - t_first, 2))
+            return dict(base, error=f"blocked: {str(e)[:160]}", secs=round(time.time() - t_first, 2), **({"gone": e} if standby.gone(e) else {}))
         except Exception as e:  # noqa: BLE001 - a dropped line, a timeout, a server that is down
-            if tries < 2 and not out["text"] and not (should_stop and should_stop()):
-                tries += 1
+            cut = isinstance(e, standby.CutOff)
+            if out["text"] and anew and not again and standby.gone(e) and not (should_stop and should_stop()):       # it broke off: once more from the beginning, by the same one
+                again = True
+                if on_again:
+                    on_again()
+                time.sleep(1.2)
+                continue
+            if tries < (1 if cut else 2) and not out["text"] and not isinstance(e, standby.NoAnswer) and not (should_stop and should_stop()):
+                tries, again = tries + 1, again or cut
                 time.sleep(1.2)
                 continue
             reasonw = getattr(e, "reason", None)
             out["error"] = (f"I can't reach the brain at {b['base_url']} ({reasonw})" if reasonw and not out["text"]
-                            else f"the line dropped ({e.__class__.__name__})")
+                            else str(e) if isinstance(e, (standby.CutOff, standby.NoAnswer)) else f"the line dropped ({e.__class__.__name__})")
             out["secs"] = round(time.time() - t0, 2)
+            if standby.gone(e):
+                out["gone"] = e
             return out
 
 

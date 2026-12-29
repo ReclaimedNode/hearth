@@ -54,8 +54,8 @@ class FakeLayer:
     def scale(self):
         return self.sc
 
-    def grab(self, w, h):
-        self.calls.append(("grab", w, h))
+    def grab(self, w, h, part=None):
+        self.calls.append(("grab", w, h, *part) if part else ("grab", w, h))
         stride = (w * 3 + 3) & ~3
         raw = bytes([30, 60, 200]) * w                     # B, G, R
         raw = (raw + b"\x00" * (stride - w * 3)) * h
@@ -98,7 +98,7 @@ class FakeLayer:
 
 
 # ---------------------------------------------------------------- a stand-in for Jarvis's HTTP side
-CFG = {"hands": {"people": ["Sam"], "model": "UI-TARS-1.5-7B-8bit", "format": "uitars", "max_steps": 6, "max_seconds": 60}}
+CFG = {"hands": {"people": ["Sam"], "model": "UI-TARS-1.5-7B-8bit", "format": "uitars", "coords": "absolute", "width": 1288, "grid": 28, "max_steps": 6, "max_seconds": 60, "closeup": False}}
 C.STATE["cfg"] = CFG
 HL.STATE["cfg"] = CFG
 
@@ -293,6 +293,24 @@ check("finished line reported", ev and ev[-1]["kind"] == "done" and "name is in"
 check("the computer showed it was being driven, then let go", ("indicator", True) in mac.notes and ("indicator", False) in mac.notes)
 check("screenshots arrive as PNG to the model", any("image/png" in json.dumps(b) for b in SEEN))
 check("Mac prompt note on a Mac", "This computer is a Mac" in json.dumps(SEEN[0]))
+
+# the second look (2.5.0): a part of the screen, in points, from the computer itself
+mac.calls.clear()
+CFG["hands"]["closeup"] = True
+SCRIPT[:] = ["Thought: I'll click the gear.\nAction: click(start_box='(644,266)')", "Thought: The gear.\nAction: click(start_box='(644,266)')", "Thought: Done.\nAction: finished(content='Open, sir.')"]
+r, (ans, ev) = run_takeover("open the settings")
+part = next((c for c in mac.calls if c[0] == "grab" and len(c) > 3), None)
+click = next((c for c in mac.calls if c[0] == "click"), None)
+check("second look: the computer sends the part around the place", part == ("grab", 1288, 532, 854, 360, 853, 360), mac.calls)
+check("second look: and the click lands there", click and abs(click[1] - 1280) <= 2 and abs(click[2] - 540) <= 2, click)
+rio = C.RemoteIO(comp)
+for bad_part in ((-5, 0, 100, 100), (2500, 0, 100, 100), (0, 0, 5, 5)):
+    check(f"a part outside of the screen is refused {bad_part}", rio.closeup(100, 100, *bad_part) is None)
+real_info = ag.info
+ag.info = lambda: {k: v for k, v in real_info().items() if k not in ("closeup", "pixels")}
+check("an older agent, or the Mac app, is asked for whole pictures only", C.RemoteIO(comp).closeup is None and C.RemoteIO(comp).px == (2560, 1080))
+ag.info = real_info
+CFG["hands"]["closeup"] = False
 
 # a Windows PC at 150 % scaling: 3840x2160 physical pixels, DPI aware so points == pixels
 win = FakeLayer("windows", (3840, 2160), (3840, 2160), 1.5)

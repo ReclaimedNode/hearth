@@ -181,8 +181,8 @@ def chat_v8(cfg_, person, payload):
     if act.get("type") == "focus" and isinstance(act.get("node"), int):
         used = [act["node"]]
     out = {"answer": CITE_RE.sub("", text).strip() or "I lost my words for a moment there, sir — say that once more?",
-           "nodes": used, "model": (r.get("state") or {}).get("brain_label") or r.get("brain"),
-           "default": (r.get("state") or {}).get("brain") == cfg_.get("boot_brain"),
+           "nodes": used, "model": r.get("answered_by") or (r.get("state") or {}).get("brain_label") or r.get("brain"),
+           "default": not r.get("answered_by") and (r.get("state") or {}).get("brain") == cfg_.get("boot_brain"),
            "sources": [x for x in (r.get("sources") or []) if isinstance(x, dict)],
            "links": r.get("links") or [], "files": r.get("files") or [], "tag": r.get("tag"),
            "confirm": bool(act.get("type") == "confirm"), "seconds": r.get("seconds"), "person": person}
@@ -310,7 +310,7 @@ def _mac():
 
 def _needs_mac():
     return {"answer": "That one drives a Mac's own controls, sir, and this Jarvis is running on " +
-                      (os.uname().nodename if hasattr(os, "uname") else "the hub") + ". Ask me on the Mac Studio."}
+                      (os.uname().nodename if hasattr(os, "uname") else "the hub") + ". It needs a Hearth that runs on that Mac."}
 
 
 def _focus(J, method, path, p):
@@ -358,7 +358,12 @@ def handle(handler, method, raw_path, payload):
     if method == "GET":
         qp = (urllib.parse.parse_qs(parts.query).get("person") or [""])[0]
         if path == "/v8/graph-data.js":
-            _send_js(handler, graph_js()); return True
+            js = graph_js()
+            if hasattr(handler, "send_kept"):              # packed, and only when the notes have changed (2.5.0)
+                handler.send_kept(("graph", _GRAPH["mtime"], str(_GRAPH.get("title")), len(js)), js.encode, "text/javascript; charset=utf-8")
+            else:
+                _send_js(handler, js)
+            return True
         if path == "/api/brand":
             J(brand()); return True
         if path == "/api/model":
@@ -398,6 +403,12 @@ def handle(handler, method, raw_path, payload):
             if p.get("quiet"):                       # page refresh: back to the boot brain, silently
                 srv().set_state(person, brain=name)
                 J(dict(model_status(c, person), answer="")); return True
+        if name not in (c.get("brains") or {}) and not srv().brain_alias(c, name):      # said in words: "the local DeepSeek"
+            import guide_link
+            hit, why = guide_link.resolve(c, name)
+            if not hit:
+                J({"error": why}, 404); return True
+            name = hit
         r = srv().do_switch(c, person, brain=name)
         J(dict(model_status(c, person), answer=r.get("say") or ""), 200 if r.get("ok") else 404); return True
     if path == "/voice":
@@ -639,7 +650,7 @@ def model_status(c, person):
     st = s.describe(c, s.get_state(c, person))
     return {"model": st.get("brain_label") or st.get("brain"), "brain": st.get("brain"), "provider": "lan",
             "default": st.get("brain") == c.get("boot_brain"), "brains": [x["name"] for x in st.get("shelf") or []],
-            "shelf": [{"name": x["name"], "label": x.get("label") or x["name"]} for x in st.get("shelf") or []]}
+            "shelf": [{"name": x["name"], "label": x.get("label") or x["name"], "cloud": bool(x.get("cloud"))} for x in st.get("shelf") or []]}
 
 
 def voice_status(c, person):

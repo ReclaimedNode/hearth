@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 User=hearth-hub
 WorkingDirectory=/opt/knowledge-galaxy
-# Listen on the LAN; NPMPlus terminates https for jarvis.example.com and forwards here.
+# Listen on the LAN; a reverse proxy terminates https for jarvis.example.com and forwards here.
 Environment=KG_HOST=0.0.0.0
 Environment=KG_PORT=4700
 Environment=HF_HOME=/opt/knowledge-galaxy/.cache/huggingface

@@ -1,0 +1,73 @@
+#title Northern Lights
+#say Particles from the sun rain down along the Earth's magnetic field and make the thin air glow, green low down and red high up. Turn up the solar wind for a storm.
+#try stronger solar wind | calm night | faster | look higher
+#steps the curtains | the colours | the lake and the hills | controls
+#code
+const { uniforms } = LAB.shader(`
+//# the curtains
+// one unit is 100 km. Each curtain is a sheet that stands on the lines of the magnetic field, and it is folded along the way
+float fold(float x, float k) {
+  float t = uTime * uPace;
+  return 0.75 * sin(x * 0.55 + k * 2.1 + t * 0.10) + 0.38 * sin(x * 1.45 - t * 0.17 + k) + (0.12 + 0.3 * uWind) * (labNoise(vec2(x * 1.9 + k * 9.0, t * 0.22)) - 0.5) + 0.08 * sin(x * 6.0 + t * 0.6 + k * 4.0);
+}
+//# the colours
+// oxygen glows green from 100 km up and red above 200 km, nitrogen violet at the lower edge when the particles come in fast
+vec3 glowAt(float y, float power) {
+  float low = 1.02 - 0.12 * uWind, rise = smoothstep(low - 0.03, low + 0.07, y);
+  vec3 c = vec3(0.10, 1.0, 0.42) * exp(-max(y - low, 0.0) * 2.1) * rise;
+  c += vec3(1.0, 0.13, 0.22) * exp(-pow((y - 2.35) * 1.15, 2.0)) * 0.30 * (0.35 + uWind);
+  c += vec3(0.55, 0.22, 1.0) * exp(-pow((y - low - 0.02) * 14.0, 2.0)) * 0.9 * uWind * uWind * power;
+  return c;
+}
+vec3 aurora(vec3 d) {
+  vec3 sum = vec3(0.0);
+  if (d.y < 0.015) return sum;
+  for (int i = 0; i < 5; i++) {
+    float k = float(i), away = 2.3 + k * 1.55, s = away / max(d.z, 0.05);
+    for (int j = 0; j < 5; j++) s = mix(s, (away + fold(s * d.x, k)) / max(d.z, 0.05), 0.75);      // where this line of sight meets the folded sheet
+    vec3 at = d * s; float t = uTime * uPace;
+    float slope = (fold(at.x + 0.02, k) - fold(at.x - 0.02, k)) / 0.04;
+    float edge = 1.0 / (0.22 + abs(d.z - slope * d.x));                                             // seen along the sheet it is much brighter: the bright folds
+    float rays = 0.35 + 0.9 * pow(labNoise(vec2(at.x * 9.0 + k * 31.0, t * 0.5)), 2.0) + 0.55 * pow(labNoise(vec2(at.x * 34.0 - k * 7.0, t * 0.9)), 3.0);
+    float power = smoothstep(0.30, 0.78, labNoise(vec2(at.x * 0.42 + k * 5.0 - t * 0.12, k * 3.0 + t * 0.05)) + 0.35 * uWind);
+    float far = exp(-0.13 * s) * smoothstep(26.0, 9.0, abs(at.x));
+    sum += glowAt(at.y, power) * rays * power * edge * far * (k < 2.0 + 3.2 * uWind ? 1.0 : 0.25);
+  }
+  return sum * (0.4 + 0.85 * uWind);
+}
+vec3 sky(vec3 d) {
+  vec3 light = aurora(d), c = mix(vec3(0.012, 0.022, 0.045), vec3(0.002, 0.004, 0.012), smoothstep(0.0, 0.6, d.y));
+  return c + labStars(d.xzy) * 0.55 * smoothstep(0.0, 0.2, d.y) * (1.0 - min(0.8, dot(light, vec3(0.5)))) + light;
+}
+//# the lake and the hills
+float hills(float a) { return 0.028 + 0.075 * labFbm(vec2(a * 2.6 + 3.0, 1.0)) + 0.02 * labNoise(vec2(a * 14.0, 4.0)); }
+float trees(float a) { float c = floor(a * 95.0), h = labHash(vec2(c, 2.0)); return 0.010 + 0.034 * h * h * (1.0 - abs(fract(a * 95.0) - 0.5) * 1.9) + 0.012 * labNoise(vec2(a * 9.0, 8.0)); }
+vec3 look(vec3 d) {
+  float a = atan(d.x, d.z); vec3 c = sky(d);
+  vec3 snow = vec3(0.010, 0.017, 0.028) + 0.045 * aurora(normalize(vec3(d.x, 0.45, d.z))) * (0.5 + labNoise(vec2(a * 40.0, d.y * 190.0)));
+  c = mix(c, snow, smoothstep(0.0015, -0.0015, d.y - hills(a)));
+  return mix(c, vec3(0.001, 0.003, 0.004), smoothstep(0.001, -0.001, d.y - trees(a)));
+}
+vec3 picture(vec2 p) {
+  float yaw = uTurn.x * 0.6, up = clamp(0.36 + uTurn.y * 0.4, 0.02, 1.2);
+  vec3 front = vec3(sin(yaw) * cos(up), sin(up), cos(yaw) * cos(up)), side = vec3(cos(yaw), 0.0, -sin(yaw)), top = cross(front, side);
+  vec3 d = normalize(front * 1.25 + side * p.x + top * p.y);
+  if (d.y > 0.0) return look(d);
+  // still water: the same sky upside down, drawn out by small waves, darker the steeper one looks into it
+  float s = 0.05 / max(-d.y, 0.002); vec2 w = vec2(d.x, d.z) * s;
+  float wave = (labNoise(vec2(w.x * 26.0, w.y * 60.0 - uTime * 0.5)) - 0.5) * 0.05 + (labNoise(vec2(w.x * 7.0 + uTime * 0.1, w.y * 17.0)) - 0.5) * 0.03;
+  vec3 r = normalize(vec3(d.x + wave * 0.35, -d.y + abs(wave) * 1.2, d.z));
+  return look(r) * (0.16 + 0.62 * pow(1.0 - min(-d.y * 1.6, 1.0), 2.0)) + vec3(0.001, 0.002, 0.004);
+}`, { uWind: 0.45, uPace: 1 });
+//# controls
+const wind = LAB.slider('wind', { label: 'Solar wind', min: 300, max: 900, value: 520, step: 10, unit: 'km/s' });
+const pace = LAB.slider('pace', { label: 'Speed', min: 0.2, max: 4, value: 1.2, step: 0.1, unit: 'x' });
+const gust = LAB.toggle('gusts', { label: 'Let it flare up', value: true });
+let level = 0.45;
+LAB.step((dt, t) => { const want = LAB.clamp((wind.value - 300) / 600 + (gust.value ? 0.28 * (LAB.noise(t * 0.22, 3) - 0.45) : 0), 0.03, 1); level += (want - level) * dt * 1.5; });
+LAB.frame(() => { uniforms.uWind.value = level; uniforms.uPace.value = pace.value; });
+LAB.number('Lower edge', () => (102 - 12 * level).toFixed(0) + ' km up');
+LAB.number('Strength (Kp)', () => (1 + 8 * level).toFixed(1) + ' of 9');
+LAB.number('Travel time from the sun', () => (149.6e6 / wind.value / 86400).toFixed(1) + ' days');
+LAB.caption('Green is oxygen at 100 to 150 km, red is oxygen above 200 km');
+#end

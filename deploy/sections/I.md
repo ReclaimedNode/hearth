@@ -1,5 +1,5 @@
 ## Moving Hearth to your computer ("transfer to my machine")
-Needs the shared database (Postgres on TrueNAS) set up first. Then Hearth can run on your Mac or Windows PC for a while,
+Needs the shared database set up first. Then Hearth can run on your Mac or Windows PC for a while,
 for example while the server is updated, and come back afterwards. Only one Hearth runs at a time; the other steps aside.
 
 **To move him to the computer you're at**
@@ -26,7 +26,7 @@ again within about a minute, with everything you did on your computer.
   servers, and the Mac with the voice), so your computer does very little work.
 - Notes, people, reminders, sign-ins: from the shared database, saved back every few seconds.
 - The rest of the household keeps using **https://hearth.example.com**: the server forwards them to your computer.
-  If the server itself is switched off, that address is down until it's back (NPMPlus can only send them to a machine
+  If the server itself is switched off, that address is down until it's back (the reverse proxy can only send them to a machine
   that's up).
 - The self-hosted phone line stays on the server (Asterisk only listens there), so calls wait until Hearth is back.
 

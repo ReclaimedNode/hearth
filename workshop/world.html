@@ -123,6 +123,7 @@
 <div id="trouble" hidden></div>
 
 <script type="module">
+for (const n of ["RTCPeerConnection", "webkitRTCPeerConnection"]) try { Object.defineProperty(window, n, { value: undefined }); } catch { /* it isn't there */ }      // the one way out that no policy shuts (sealed.py)
 const { createWorld, THREE } = window.__WORKSHOP_KIT;
 const asked = new URLSearchParams(location.search), on = (flag) => asked.get(flag) === "1";
 const at = (selector) => document.querySelector(selector), look = document.body.classList;

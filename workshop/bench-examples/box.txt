@@ -1,0 +1,22 @@
+#name Box with a Lid
+#say A box with a lid that slides in with three tenths of a millimetre of room all round.
+#try make it twice as tall | thicker walls | rounder corners
+#code
+units("mm")
+w = 80          # Width
+d = 60          # Depth
+h = 40          # Height
+wall = 2.4      # Wall
+r = 6           # Round corners
+fit = 0.3       # Room round the lid
+
+_ri = max(0.6, r - wall)
+body = extrude2d(rect2d(w, d, r=r), 0, h) | bevel(bottom_rim, 1, segs=2)
+  | cut(extrude2d(rect2d(w - 2 * wall, d - 2 * wall, r=_ri), wall, h + 1))
+  | mat("body", color=(0.16, 0.42, 0.62), roughness=0.55)
+
+_in = wall + fit
+_lip = extrude2d(rect2d(w - 2 * _in, d - 2 * _in, r=max(0.6, r - _in)), h - 6, h + 1) | cut(box(w - 2 * _in - 4, d - 2 * _in - 4, 7, z0=h - 7))
+lid = extrude2d(rect2d(w, d, r=r), h, h + 3) | bevel(top_rim, 1.2, segs=3) | add(_lip)
+  | mat("lid", color=(0.95, 0.62, 0.22), roughness=0.5)
+#end

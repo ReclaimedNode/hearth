@@ -305,8 +305,9 @@ def receipt(job):
 
 def start(task, person=None, cfg=None):
     cfg = cfg or CTX["cfg"] or {}
-    if "missions" in (tools.limits(cfg).get("deny_groups") or []):       # a child's Jarvis: the same switch as the missions
-        return None, "That isn't switched on for you."
+    off = tools.switched_off(cfg, "missions", person, str(task or ""))   # a child's Jarvis: the same switch as the missions
+    if off:
+        return None, off
     err = brains_for(cfg, person)[4]
     if err:
         return None, err

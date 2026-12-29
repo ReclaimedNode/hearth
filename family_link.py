@@ -8,7 +8,7 @@ person's Jarvis, on the hub or transferred to someone's computer, keeps a read-o
 bug in a child's Jarvis cannot change them.
 
     "family": {"name": "Smith", "can_write": true,
-               "database": {"url": "postgresql://jarvis_family_rw@192.168.1.206:5432/jarvis_family", "password": "..."}}
+               "database": {"url": "postgresql://jarvis_family_rw@192.168.1.20:5432/jarvis_family", "password": "..."}}
 
 Tools: family_note_add (adults: "remember for the family that the Wi-Fi password is on the fridge"), family_notes (list).
 Standard library only (famdb: PostgreSQL through pgwire, or SQLite files on the hub). No family block: the module stays out of the way.
@@ -142,28 +142,39 @@ def _pull_brains(cfg):
         return
     try:
         import brainshelf
-        brains, default = brainshelf.check_payload(brainshelf.unseal(secret, r[0], "member:" + mid))
+        row = brainshelf.unseal(secret, r[0], "member:" + mid)
+        brains, default = brainshelf.check_payload(row)
+        jobs = {j: n for j, n in (row.get("jobs") or {}).items() if j in brainshelf.JOB_NAMES and n in brains}
     except Exception as e:  # noqa: BLE001 - a row this Jarvis can't open changes nothing
         STATE["brains_error"] = str(e)
         return
-    apply_brains(cfg, brains, default)
+    cfg["spare_brains"] = brainshelf.check_spare(row)                 # 2.5.0: may step in when one can't be reached (standby.py)
+    apply_brains(cfg, brains, default, jobs)
 
 
-def apply_brains(cfg, brains, default):
+def apply_brains(cfg, brains, default, jobs=None):
     """Swap this Jarvis's shelf. Anyone on a brain that is gone goes back to the default (server.get_state); work that
     named a brain that is gone (missions, bays, vision) uses the default instead."""
-    digest = hashlib.sha256(repr((sorted(brains.items()), default)).encode()).hexdigest()
+    digest = hashlib.sha256(repr((sorted(brains.items()), default, sorted((jobs or {}).items()))).encode()).hexdigest()
     if STATE.get("brains_hash") == digest and cfg.get("boot_brain") == default:
         return False
     cfg["brains"] = brains                       # one assignment: a question in flight keeps the dict it already has
     cfg["boot_brain"] = default
+    cfg["brain_jobs"] = dict(jobs or {})         # 2.5.0: the household's brain for simulations, for parts, for pictures
     for k in ("missions", "bays"):
         blk = cfg.get(k)
         if isinstance(blk, dict) and blk.get("brain") and blk["brain"] not in brains:
             blk.pop("brain", None)
     v = cfg.get("vision")
     if isinstance(v, dict) and isinstance(v.get("brains"), list):
-        v["brains"] = [b for b in v["brains"] if b in brains]
+        own = STATE.setdefault("sees", list(v["brains"]))
+        v["brains"] = [b for b in own if b in brains]
+    eyes = (jobs or {}).get("pictures")
+    if eyes:
+        if not isinstance(v, dict):
+            v = cfg["vision"] = {}
+        STATE.setdefault("sees", [])
+        v["brains"] = [eyes, *(b for b in v.get("brains") or [] if b != eyes)]
     STATE.update(brains_hash=digest, brains_error="", brains=sorted(brains), brains_default=default)
     print(f"[family] brains from the settings page: {', '.join(sorted(brains))} (starts on {default})", flush=True)
     return True

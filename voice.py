@@ -5,7 +5,7 @@ server.py soft-imports this module: if it is missing or broken, Jarvis still boo
 browser falls back to its own Web Speech voice.
 
 config.json -> "voice":
-  kind        "mlx-audio"   an OpenAI-style speech server such as mlx_audio.server (Kokoro on OFFICE-MAC)
+  kind        "mlx-audio"   an OpenAI-style speech server such as mlx_audio.server (Kokoro on another computer)
               "macos-say"   the speech engine built into macOS (/usr/bin/say), in this process: no server, no download
               "voicestudio" a VoiceStudio app (/health, /profiles, /engines/select)
               "kokoro-local" Kokoro in THIS process on the CPU (kokoro-onnx; `install.sh --with-local-voice`, 1.23.0): no

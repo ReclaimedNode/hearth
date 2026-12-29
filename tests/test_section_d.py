@@ -89,6 +89,74 @@ h2 = dict(hl.DEFAULTS, coords="relative1000")
 check("relative 0-1000 maps to screen points", hl._to_points((500, 500), h2, 1288, 728, 2560, 1440) == (1280, 720))
 check("off-screen coordinates are clamped", hl._to_points((99999, -5), h, 1288, 728, 2560, 1440) == (2558, 0))
 
+# 2.5.0: how a model counts, what size of picture suits it and whether the close-up helps: Hearth measures it once, nobody has to know
+import base64  # noqa: E402
+import tempfile  # noqa: E402
+hl.tools.DATA = tempfile.mkdtemp(prefix="jarvis-d-counts-")
+WHERE = {task: box for task, box in json.load(open(os.path.join(hl.CHECK, "where.json"), encoding="utf-8"))}
+check("the drawn screen is there in every size that is tried", len(WHERE) == 6 and all(os.path.isfile(os.path.join(hl.CHECK, "%dx%d.png" % hl.send_size(16, 9, "uitars", *s))) for s in hl.TRY_SIZES))
+
+
+class Points:
+    """A screen model. tile: a picture whose sides aren't a multiple of it gets a rim, and the answers are off. sees: the smallest width at which it finds small things."""
+
+    def __init__(self, kind="absolute", tile=0, sees=0, words=False, split=False):
+        self.kind, self.tile, self.sees, self.words, self.split, self.asked, self.sizes = kind, tile, sees, words, split, 0, []
+
+    def __call__(self, h, messages, max_tokens=700):
+        self.asked += 1
+        if self.words and messages[-1]["content"] != hl.ONCE_MORE:
+            return "Thought: I should click the button.\nAction: Click on the button in the toolbar."
+        png = base64.b64decode(next(p["image_url"]["url"] for m in messages for p in (m["content"] if isinstance(m["content"], list) else []) if p.get("type") == "image_url").split(",")[1])
+        w, high = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+        self.sizes.append(w)
+        x, y, wide, tall = next(box for task, box in WHERE.items() if task in messages[0]["content"])
+        x, y = x + wide / 2, y + tall / 2
+        if self.tile and (w % self.tile or high % self.tile):
+            y = 500 + (y - 500) * .973
+        if w < self.sees:
+            x += 22
+        if self.kind == "absolute":
+            x, y = x * w / 1000, y * high / 1000
+        x, y = round(x, 1), round(y, 1)
+        return f"Thought: there.\nAction: click(start_box='{x}', y1={y})" if self.split else f"Thought: there.\nAction: click(start_box='({x},{y})')"
+
+
+def meet(name, m, **more):
+    return hl.get_to_know(dict(hl.DEFAULTS, model=name, **more), m)
+
+
+m = Points()
+r = meet("dots", m)
+check("one that counts in dots and hits everything keeps the small picture, without the close-up", (r["coords"], r["width"], r["grid"], r["closeup"]) == ("absolute", 1288, 28, False) and m.asked == 6, (r, m.asked))
+hl.KNOWN.clear()
+check("... it is asked only once, also after a start", meet("dots", m)["width"] == 1288 and m.asked == 6)
+r = meet("rim", Points("relative1000", tile=32))
+check("one whose server puts a rim around the picture gets a size without one", (r["coords"], r["width"], r["grid"], r["closeup"]) == ("relative1000", 1440, 32, False), r)
+r = meet("large", Points(sees=1900))
+check("one that needs a larger picture gets it, and fewer old ones", (r["width"], r["grid"], r["keep_images"]) == (1932, 28, 2), r)
+r = meet("never", Points(sees=5000, tile=0))
+check("when no size is good enough it goes on as most models do it, and only for a while", r["coords"] == "absolute" and not r["width"] and r["closeup"] is True and [bool(v.get("weak") and v.get("at")) for k, v in hl.KNOWN.items() if "never" in k] == [True], r)
+m = Points("relative1000", words=True)
+r = meet("words", m)
+check("one that only describes the button is asked once more for the place", r["coords"] == "relative1000" and m.asked == 12, (r, m.asked))
+check("a place in two pieces is read", meet("pieces", Points("relative1000", split=True))["closeup"] is False and hl.parse_uitars("Action: click(start_box='141', y1='21')")[1] == [{"action": "left_click", "coordinate": (141.0, 21.0)}])
+check("... and one with its second half missing is none", hl.parse_uitars("Action: click(start_box='141')")[1] == [])
+m = Points()
+r = meet("told", m, coords="relative1000", width=1600, grid=32, closeup=True)
+check("what config.json says counts, and nobody is asked", (r["coords"], r["width"], r["grid"], r["closeup"], m.asked) == ("relative1000", 1600, 32, True, 0), r)
+check("... also when it says only one thing", meet("told2", Points(), closeup=True)["closeup"] is True)
+hl.RUN["stop"] = True
+m = Points()
+meet("stopped", m)
+check("stop stops it, and half a result is not kept", m.asked == 0 and not any("stopped" in k for k in hl.KNOWN))
+hl.RUN["stop"] = False
+r = hl.get_to_know(dict(hl.DEFAULTS, model="off"), lambda *a, **k: 1 / 0)
+check("a server that is off: the usual settings, and another try next time", r["coords"] == "absolute" and not any(" off " in k for k in hl.KNOWN), r)
+
+check("who may hand over a computer: those named, else everyone the copy is for, never a made-up name", hl.who_may({"hands": {"people": ["Riley"]}, "people": ["Quinn"]}) == ["Riley"]
+      and hl.who_may({"hands": {}, "people": ["Quinn"]}) == ["Quinn"] and hl.who_may({}) == [])
+
 # ---------------------------------------------------------------- 5. the laws
 check("law: final click on an order stops", hl.is_final_step("Click the Place order button.", {"action": "left_click", "coordinate": (1, 1)}) == "final")
 check("law: enter on a payment stops", hl.is_final_step("Press enter to confirm the payment", {"action": "key", "text": "enter"}) == "final")
@@ -185,6 +253,33 @@ ev = run_sync("loop forever", io, scripted(["Action: scroll(start_box='(10,10)',
 check("loop: step cap", len([c for c in io.calls if c[0] == "scroll"]) == 3 and "safely can" in ev[-1]["text"], ev[-1])
 
 
+# ---- the long leash (2.5.0)
+check("the leash: 400 steps and 25 minutes unless config.json says otherwise", hl.DEFAULTS["max_steps"] == 400 and hl.DEFAULTS["max_seconds"] == 1500)
+io = FakeIO()
+ev = run_sync("loop for ever", io, scripted(["Action: scroll(start_box='(10,10)', direction='down')"] * 60), dict(CFG, hands=dict(CFG["hands"], max_steps=400)))
+check("loop: the same thing twelve times in a row ends it", len([c for c in io.calls if c[0] == "scroll"]) == hl.SAME_AGAIN - 1 and "leads nowhere" in ev[-1]["text"], ev[-1])
+tries = []
+
+
+def hiccup(h, m):
+    tries.append(m)
+    if len(tries) in (1, 4, 5):
+        raise OSError("timed out")
+    return f"Action: click(start_box='({len(tries)},9)')"
+
+
+_sleep, hl.time.sleep = hl.time.sleep, lambda s: None
+io = FakeIO()
+ev = run_sync("x", io, hiccup, dict(CFG, hands=dict(CFG["hands"], max_steps=400)))
+check("loop: one failed answer is asked for again, two in a row end it", len([c for c in io.calls if c[0] == "click"]) == 2 and "did not answer" in ev[-1]["text"], (len(tries), ev[-1]))
+long, tries2 = [], iter(range(1, 999))
+io = FakeIO()
+ev = run_sync("x", io, lambda h, m: long.append(m) or f"Action: click(start_box='({next(tries2)},9)')", dict(CFG, hands=dict(CFG["hands"], max_steps=70)))
+hl.time.sleep = _sleep
+pics = [sum(1 for x in m if isinstance(x["content"], list) and x["content"][0]["type"] == "image_url") for m in long]
+check("loop: a long run sends the model the last turns only, with three pictures", len(long) == 70 and max(pics) == 3 and max(len(m) for m in long) == 2 * hl.LOOKS_BACK + 2, (len(long), max(pics), max(len(m) for m in long)))
+
+
 def stopper(h, m):
     hl.RUN["stop"] = True
     return "Action: click(start_box='(1,1)')"
@@ -212,6 +307,128 @@ ev = run_sync("search the weather", io, scripted([
 check("fara loop: web search opens the browser", any(c[0] == "open" and "weather%2062701" in c[1] for c in io.calls), io.calls)
 check("fara loop: 1428x812 (16:9) coordinates map back", ("click", 1280, 720, "left", 1) in io.calls, io.calls)
 check("fara loop: system prompt carries the screen size", "1428x" in json.dumps(seen[0][0]), seen[0][0]["content"][:200])
+
+# ---------------------------------------------------------------- 6b. a second look, standing orders, Claude (2.5.0)
+check("law: the last click on Send or Post is sir's", hl.is_final_step("Click the Send button.", {"action": "left_click", "coordinate": (1, 1)}) == "final" and hl.is_final_step("Now click 'Post'.", {"action": "left_click", "coordinate": (1, 1)}) == "final"
+      and hl.is_final_step("Open the postal code field.", {"action": "left_click", "coordinate": (1, 1)}) is None)
+
+
+class SharpIO(FakeIO):
+    px = (5120, 2880)
+
+    def closeup(self, *a):
+        self.calls.append(("closeup",) + a)
+        return "QkJCQg=="
+
+
+FIRST, DONE = "Thought: Click the small gear.\nAction: click(start_box='(644,364)')", "Thought: Done.\nAction: finished(content='Done, sir.')"
+io, seen = SharpIO(), []
+ev = run_sync("open the settings", io, scripted([FIRST, "Thought: The gear.\nAction: click(start_box='(966,546)')", DONE], seen), CFG)
+look = next(c for c in io.calls if c[0] == "closeup")
+check("second look: a third of the screen around the place, in points", look == ("closeup", 1288, 728, 854, 480, 853, 480), look)
+click = next(c for c in io.calls if c[0] == "click")
+check("second look: it clicks where the close-up says", abs(click[1] - (854 + 853 * .75)) <= 3 and abs(click[2] - (480 + 480 * .75)) <= 3, click)
+check("second look: only one picture goes along, and the step is named", json.dumps(seen[1]).count('"type": "image_url"') == 1 and "Click the small gear" in json.dumps(seen[1]) and len([c for c in io.calls if c[0] == "click"]) == 1)
+for name, answer in (("no action", "I can't see it."), ("something else", "Action: type(content='x')"), ("far away", "Action: click(start_box='(2,2)')")):
+    io = SharpIO()
+    run_sync("x", io, scripted([FIRST, answer, DONE]), CFG)
+    check(f"second look: {name}: the first look counts", ("click", 1280, 720, "left", 1) in io.calls, io.calls)
+io = SharpIO()
+ev = run_sync("x", io, scripted([FIRST, "Thought: This is the Buy now button.\nAction: click(start_box='(644,364)')"]), CFG)
+check("second look: what is only seen close up stops it as well", not [c for c in io.calls if c[0] == "click"] and "ready for your click" in ev[-1]["text"], ev[-1])
+io = SharpIO()
+io.px = (1500, 900)
+run_sync("x", io, scripted([FIRST, DONE]), CFG)
+check("second look: not on a screen that it saw whole anyway", not [c for c in io.calls if c[0] == "closeup"])
+
+import tempfile  # noqa: E402
+tools.DATA = tempfile.mkdtemp(prefix="jarvis-d-")
+r = hl.change_orders("Sam", "add", "always use  Safari")
+check("standing orders: noted, once, for this person", r["orders"] == ["always use Safari"] and hl.change_orders("sam", "add", "Always use safari")["orders"] == ["Always use safari"] and hl.orders("Riley") == [])
+seen = []
+run_sync("x", FakeIO(), scripted([DONE], seen), CFG)
+check("standing orders: the model hears them, the law stays", "The user always wants: Always use safari" in json.dumps(seen[0]) and "Never type a password" in json.dumps(seen[0]))
+check("standing orders: read out and taken away", "Always use safari" in hl.change_orders("Sam", "show", "")["say"] and hl.change_orders("Sam", "remove", "safari")["orders"] == [])
+
+import hands_claude  # noqa: E402
+import languard  # noqa: E402
+import stage_brain  # noqa: E402
+CLAUDE = {"api": "anthropic", "base_url": "https://api.anthropic.com/v1", "model": "claude-opus-5-5", "api_key": "k"}
+off, on = {"brains": {"claude": CLAUDE}}, {"brains": {"claude": CLAUDE}, "hands": {"claude": "claude"}}
+languard.ALLOW_CLOUD_MODELS = True
+check("Claude: off unless config.json names it, and only when sir says so", "switched off" in hl.claude_wanted(off, {"driver": "claude"})[1] and hl.claude_wanted(on, {}) == (None, None) and hl.claude_wanted(on, {"driver": "claude"})[0] is CLAUDE)
+check("Claude: the question says where the pictures go and what it may cost", "go to Anthropic" in hl.claude_words(on, {"driver": "Claude"}) and "$1.00" in hl.claude_words(on, {"driver": "Claude"}) and hl.claude_words(on, {}) == "")
+said = {"task": "with Claude and open my notes"}
+hl.claude_said(said)
+plain = {"task": "open the page with Claude"}
+hl.claude_said(plain)
+check("Claude: “take over with Claude and open my notes”", said == {"task": "open my notes", "driver": "claude"} and "driver" not in plain, (said, plain))
+check("Claude: not for somebody who may not spend", "may not spend" in hl.claude_wanted({**on, "limits": {"deny_risks": ["spend"]}}, {"driver": "claude"})[1])
+SENT = []
+
+
+def answers(*turns, usage=None):
+    it = iter(turns)
+
+    class R:
+        def __init__(self, d):
+            self.d = d
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return json.dumps(self.d).encode()
+
+    def opened(req, timeout, reason=None):
+        SENT.append((req, json.loads(req.data)))
+        n = len(SENT)
+        return R({"content": [({"type": "text", "text": c} if isinstance(c, str) else {"type": "tool_use", "id": f"t{n}{i}", "name": c[0], "toolset_name": "computer", "input": c[1]}) for i, c in enumerate(next(it))], "usage": usage or {"input_tokens": 1000, "output_tokens": 50}})
+    return opened
+
+
+real_open = languard.open_model
+
+
+def with_claude(io, *turns, usage=None, **hands):
+    SENT.clear()
+    languard.open_model = answers(*turns, usage=usage)
+    hl.STATE["cfg"] = {**on, "hands": {**CFG["hands"], "claude": "claude", **hands}}
+    with hl.EV_LOCK:
+        hl.EVENTS.clear()
+    hl.RUN.update({"active": True, "stop": False})
+    hl.run("open my notes", "Sam", io, scripted([]), claude=CLAUDE)
+    languard.open_model = real_open
+    return list(hl.EVENTS)
+
+
+io = SharpIO()
+ev = with_claude(io, [("screenshot", {})], [("zoom", {"region": [600, 300, 700, 400]})], ["I click the Notes icon.", ("left_click", {"coordinate": [644, 364]})], ["I type a name.", ("type", {"text": "Beans"}), ("key", {"text": "ctrl+s"})], ["Your notes are open, sir."])
+check("Claude: looks, looks closer, clicks and types", ("click", 1280, 720, "left", 1) in io.calls and ("type", "Beans") in io.calls and ("key", "cmd+s") in io.calls and [c for c in io.calls if c[0] == "closeup"] and ev[-1]["text"] == "Your notes are open, sir.", (io.calls, ev[-1]))
+q, b = SENT[0]
+check("Claude: the newer toolset, without a size, and the key only in its header", b["tools"][0]["type"] == "computer_toolset_20260801" and set(b["tools"][0]) == {"type", "configs"} and q.headers["X-api-key"] == "k" and "hold_key" in b["tools"][0]["configs"] and "zoom" not in b["tools"][0]["configs"], b["tools"])
+last = SENT[-1][1]["messages"]
+used = [c["id"] for m in last if m["role"] == "assistant" for c in m["content"] if c["type"] == "tool_use"]
+given = [c["tool_use_id"] for m in last if m["role"] == "user" for c in m["content"] if c["type"] == "tool_result"]
+check("Claude: every call gets its answer", used == given and all(c["toolset_name"] == "computer" for m in last if m["role"] == "user" for c in m["content"] if c["type"] == "tool_result"), (used, given))
+check("Claude: one mark for the cache", sum("cache_control" in c for m in last for c in m["content"]) == 1)
+io = FakeIO()
+ev = with_claude(io, [("left_click", {"coordinate": [9, 9]})], ["I click Place order now.", ("left_click", {"coordinate": [9, 9]})])
+check("Claude: a click without a word is not carried out, and the last click of an order isn't either", not [c for c in io.calls if c[0] == "click"] and "ready for your click" in ev[-1]["text"] and SENT[1][1]["messages"][-1]["content"][0]["is_error"], ev[-1])
+check("Claude: without close-ups there is no zoom", SENT[0][1]["tools"][0]["configs"]["zoom"] == {"enabled": False})
+io = FakeIO()
+ev = with_claude(io, *[["I scroll.", ("scroll", {"coordinate": [n, 9], "scroll_direction": "down"})] for n in range(1, 30)], usage={"input_tokens": 60000, "output_tokens": 1000})
+check("Claude: it ends when the money is used up", "most I may spend" in ev[-1]["text"] and len(SENT) == 4, (len(SENT), ev[-1]))
+io = FakeIO()
+ev = with_claude(io, *[["I scroll.", ("scroll", {"coordinate": [n, 9], "scroll_direction": "down"})] for n in range(1, 9)], claude_steps=3)
+check("Claude: and after its steps", len([c for c in io.calls if c[0] == "scroll"]) == 3, len(io.calls))
+io = FakeIO(move_after=1)
+ev = with_claude(io, *[["I click the icon.", ("left_click", {"coordinate": [9, 9]})]] * 5)
+check("Claude: moving the mouse takes the wheel back here too", "taken the wheel" in ev[-1]["text"], ev[-1])
+languard.ALLOW_CLOUD_MODELS = False
 
 # ---------------------------------------------------------------- 7. confirm gating (Mac registration simulated)
 hl.IS_MAC = True
@@ -299,5 +516,40 @@ for f in ("hands_link.py", "osctl_link.py"):
         check(f"compile {f}", False, str(e))
 
 bad = [n for n, ok in RESULTS if not ok]
+# ---- Sculta, fetched and never shipped (setup_sculta.py)
+import io as _io  # noqa: E402
+import tarfile  # noqa: E402
+import tempfile  # noqa: E402
+
+import setup_sculta as SC  # noqa: E402
+
+
+def package(files):
+    out = _io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as t:
+        for name, body in files:
+            i = tarfile.TarInfo(name)
+            if body is None:
+                i.type, i.linkname = tarfile.SYMTYPE, "/etc/passwd"
+            else:
+                i.size = len(body)
+            t.addfile(i, _io.BytesIO(body or b""))
+    return out.getvalue()
+
+
+_d = tempfile.mkdtemp()
+_to, _whole = os.path.join(_d, "in", "sculta"), [("package/" + n, json.dumps({"version": SC.PIN}).encode() if n == "package.json" else b"x") for n in SC.NEEDED]
+SC.unpack(package(_whole), _to)
+check("Sculta goes into a folder of its own, whole, with its license", SC.version(_to) == SC.PIN and os.path.isfile(os.path.join(_to, "LICENSE")) and os.listdir(os.path.dirname(_to)) == ["sculta"])
+bad = []
+for extra in (("package/../../evil", b"x"), ("/abs", b"x"), ("package/link", None), ("other/file", b"x")):
+    try:
+        SC.unpack(package(_whole + [extra]), _to)
+        bad.append(extra)
+    except ValueError:
+        pass
+check("a package with anything odd in it is refused, and the one that is there stays", not bad and SC.version(_to) == SC.PIN and os.listdir(os.path.dirname(_to)) == ["sculta"] and not os.path.exists(os.path.join(_d, "evil")), bad)
+check("another package than the one that was checked is refused", not SC.right(b"something else"))
+
 print(f"\n{len(RESULTS) - len(bad)} passed, {len(bad)} failed")
 sys.exit(1 if bad else 0)

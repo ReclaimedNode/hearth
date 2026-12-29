@@ -1,0 +1,89 @@
+#title Inside a Tornado
+#say Air is rushing in along the ground and spiralling up a narrow funnel, faster the closer it gets. Raise the wind and watch the debris climb.
+#try stronger wind | a wider funnel | more debris | lightning
+#steps the storm light | funnel | dust and debris | cloud and rain | controls
+#code
+//# the storm light
+const { scene } = LAB.scene({ camera: [0, 2.2, 12], look: [0, 3.1, 0], fov: 46, bloom: 0.35, drift: 0.25, exposure: 1.05, background: '#04060a' });
+scene.add(new THREE.HemisphereLight('#6d86a6', '#1a140e', 0.55));
+const low = new THREE.DirectionalLight('#ffb878', 1.6); low.position.set(-9, 2.2, -5); scene.add(low);
+const flash = new THREE.PointLight('#cfe0ff', 0, 60, 1.2); flash.position.set(1.5, 8.5, -2); scene.add(flash);
+const rnd = LAB.random(11), V = THREE.Vector3;
+const wind = LAB.slider('wind', { label: 'Wind', min: 30, max: 135, value: 85, step: 1, unit: 'm/s' });
+const width = LAB.slider('width', { label: 'Width of the funnel', min: 0.5, max: 2, value: 1, step: 0.05, unit: 'x' });
+const amount = LAB.slider('debris', { label: 'Dust and debris', min: 0.1, max: 1, value: 0.75, step: 0.05 });
+const roam = LAB.toggle('roam', { label: 'It wanders', value: true });
+// the ground: ploughed earth with low hills, lit from the side
+const land = new THREE.PlaneGeometry(90, 90, 160, 160); land.rotateX(-Math.PI / 2);
+const lp = land.attributes.position;
+for (let i = 0; i < lp.count; i++) { const x = lp.getX(i), z = lp.getZ(i), d = Math.hypot(x, z); lp.setY(i, (Math.sin(x * 0.31) * Math.cos(z * 0.27) * 0.5 + Math.sin(x * 2.1 + z * 0.4) * 0.03) * LAB.clamp((d - 6) / 14, 0.04, 1.6)); }
+land.computeVertexNormals();
+scene.add(new THREE.Mesh(land, new THREE.MeshStandardMaterial({ color: '#2a2118', roughness: 1 })));
+//# funnel
+const TOP = 7.4, base = new V(), lean = new V();
+const middle = (y, t, out) => { const k = y / TOP; out.x = base.x * (1 - k) + lean.x * k + 0.34 * Math.sin(y * 0.9 - t * 1.1) * k * (1.2 - k); out.z = base.z * (1 - k) + lean.z * k + 0.34 * Math.cos(y * 0.75 - t * 0.9) * k * (1.2 - k); return out; };
+const radius = (y) => width.value * (0.2 + 0.055 * y + 0.0105 * y * y * y * 0.62);
+const N = 34000, air = LAB.glow(N, { size: 0.085, color: '#8fa0b4', brightness: 0.34 }); scene.add(air);
+const ay = new Float32Array(N), aa = new Float32Array(N), ar = new Float32Array(N), as = new Float32Array(N);
+for (let i = 0; i < N; i++) { ay[i] = TOP * Math.pow(rnd(), 0.8); aa[i] = rnd() * 6.2832; const s = rnd(); ar[i] = s < 0.72 ? 0.94 + 0.12 * rnd() : 1.05 + 0.75 * rnd() * rnd(); as[i] = 0.6 + 0.8 * rnd(); air.big[i] = 0.5 + 1.1 * rnd(); }
+//# dust and debris
+const D = 15000, dust = LAB.glow(D, { size: 0.12, color: '#a57a4c', brightness: 0.26 }); scene.add(dust);
+const dr = new Float32Array(D), da = new Float32Array(D), dy = new Float32Array(D), dv = new Float32Array(D);
+const again = (i) => { dr[i] = 1.4 + 3.6 * Math.sqrt(rnd()); da[i] = rnd() * 6.2832; dy[i] = 0.03 + 0.12 * rnd(); dv[i] = 0.5 + rnd(); };
+for (let i = 0; i < D; i++) { again(i); dr[i] *= rnd(); dust.big[i] = 0.4 + 1.6 * rnd() * rnd(); }
+const B = 260, bits = new THREE.InstancedMesh(new THREE.BoxGeometry(0.13, 0.018, 0.045), new THREE.MeshStandardMaterial({ color: '#b08a5e', roughness: 0.8 }), B); bits.frustumCulled = false; scene.add(bits);
+const br = new Float32Array(B), ba = new Float32Array(B), by = new Float32Array(B), bs = new Float32Array(B);
+for (let i = 0; i < B; i++) { br[i] = 0.5 + 1.8 * rnd(); ba[i] = rnd() * 6.2832; by[i] = 4 * rnd() * rnd(); bs[i] = 0.5 + rnd(); }
+//# cloud and rain
+const C = 9000, cloud = LAB.glow(C, { size: 0.95, color: '#56647a', brightness: 0.05 }); scene.add(cloud);
+const ca = new Float32Array(C), cr = new Float32Array(C), cy = new Float32Array(C);
+for (let i = 0; i < C; i++) { ca[i] = rnd() * 6.2832; cr[i] = 0.9 + 11 * Math.pow(rnd(), 0.7); cy[i] = TOP - 0.2 + 0.05 * cr[i] + (rnd() - 0.5) * 1.1 + 0.4 * Math.sin(ca[i] * 3 + cr[i]); cloud.big[i] = 0.5 + 1.2 * rnd(); }
+const R = 3500, rain = LAB.glow(R, { size: 0.03, color: '#9fb6d6', brightness: 0.35 }); scene.add(rain);
+const rx = new Float32Array(R), ry = new Float32Array(R), rz = new Float32Array(R);
+for (let i = 0; i < R; i++) { const a = rnd() * 6.2832, d = 4 + 9 * rnd(); rx[i] = Math.cos(a) * d; rz[i] = Math.sin(a) * d; ry[i] = rnd() * TOP; }
+//# controls
+let light = 0, wait = 4;
+LAB.button('lightning', { label: 'Lightning' }, () => { light = 1; });
+const at = new V(), pose = new THREE.Object3D(), tint = new THREE.Color();
+LAB.step((dt, t) => {
+  const go = roam.value ? 1 : 0.15, w = wind.value / 85;
+  base.set(go * (1.3 * Math.sin(t * 0.17) + 0.5 * Math.sin(t * 0.43)), 0, go * 0.9 * Math.cos(t * 0.13)); lean.set(base.x * 0.35 - 0.5, 0, base.z * 0.3);
+  // each ring of air keeps its spin: half the distance, twice the speed (outside the core); inside the core it turns like a wheel
+  for (let i = 0; i < N; i++) { const q = ar[i] < 1 ? ar[i] : 1 / ar[i]; aa[i] += dt * w * 2.4 * q / (0.25 + 0.4 * radius(ay[i])); ay[i] += dt * w * 0.75 * as[i]; if (ay[i] > TOP) { ay[i] -= TOP; aa[i] = rnd() * 6.2832; } }
+  for (let i = 0; i < D; i++) {
+    const near = radius(dy[i]) * 1.25, q = 1 / Math.max(dr[i], 0.4);
+    da[i] += dt * w * 2.6 * q; if (dr[i] > near) dr[i] -= dt * w * 0.75 * dv[i] * (0.35 + q); else { dy[i] += dt * w * 1.05 * dv[i]; dr[i] += dt * 0.35 * dv[i]; }
+    if (dy[i] > 1.2 + 2.4 * dv[i] * w || dr[i] > 5.4) again(i);
+  }
+  for (let i = 0; i < B; i++) { ba[i] += dt * w * 3 / Math.max(br[i], 0.5); by[i] += dt * (w * 0.9 * bs[i] - 0.35); br[i] += dt * 0.16 * (by[i] > 2 ? 1 : -0.6); if (by[i] > 6.2 || by[i] < 0 || br[i] < 0.35) { by[i] = 0.05; br[i] = 0.7 + 1.5 * rnd(); } }
+  for (let i = 0; i < C; i++) ca[i] += dt * w * 0.5 / (0.6 + 0.5 * cr[i]);
+  for (let i = 0; i < R; i++) { ry[i] -= dt * 7; if (ry[i] < 0) ry[i] = TOP; }
+  light *= Math.exp(-dt * 5); wait -= dt; if (wait < 0) { light = 0.6 + 0.4 * rnd(); wait = 4 + 7 * rnd(); }
+});
+LAB.frame((t) => {
+  const f = light * (0.6 + 0.4 * Math.sin(t * 90));
+  flash.intensity = 260 * f;
+  for (let i = 0; i < N; i++) {
+    middle(ay[i], t, at); const r = radius(ay[i]) * ar[i] * (1 + 0.05 * Math.sin(3 * aa[i] + ay[i] * 4)), k = ay[i] / TOP, c = Math.cos(aa[i]), s = Math.sin(aa[i]);
+    air.at[3 * i] = at.x + r * c; air.at[3 * i + 1] = ay[i]; air.at[3 * i + 2] = at.z + r * s;
+    const warm = Math.max(0, -c * 0.8 - s * 0.45), b = (0.28 + 0.95 * warm) * (0.55 + 0.45 * k) + 1.1 * f * k;      // the low sun reaches one side only
+    air.tint[3 * i] = b * (0.62 + 0.42 * warm * (1 - k)); air.tint[3 * i + 1] = b * 0.66; air.tint[3 * i + 2] = b * (0.86 - 0.35 * warm * (1 - k));
+  }
+  air.update();
+  const n = D * amount.value;
+  for (let i = 0; i < D; i++) { if (i > n) { dust.at[3 * i + 1] = -99; continue; } middle(dy[i], t, at); dust.at[3 * i] = at.x + dr[i] * Math.cos(da[i]); dust.at[3 * i + 1] = dy[i]; dust.at[3 * i + 2] = at.z + dr[i] * Math.sin(da[i]); }
+  dust.update();
+  for (let i = 0; i < B; i++) { middle(by[i], t, at); pose.position.set(at.x + br[i] * Math.cos(ba[i]), by[i], at.z + br[i] * Math.sin(ba[i])); pose.rotation.set(ba[i] * 2.3, ba[i], t * 5 * bs[i]); pose.scale.setScalar(i < B * amount.value ? bs[i] : 0.0001); pose.updateMatrix(); bits.setMatrixAt(i, pose.matrix); }
+  bits.instanceMatrix.needsUpdate = true;
+  for (let i = 0; i < C; i++) { cloud.at[3 * i] = lean.x + cr[i] * Math.cos(ca[i]); cloud.at[3 * i + 1] = cy[i]; cloud.at[3 * i + 2] = lean.z + cr[i] * Math.sin(ca[i]); const b = 0.55 + 3.2 * f * Math.exp(-cr[i] * 0.22); cloud.tint[3 * i] = 0.34 * b; cloud.tint[3 * i + 1] = 0.4 * b; cloud.tint[3 * i + 2] = 0.52 * b; }
+  cloud.update();
+  for (let i = 0; i < R; i++) { rain.at[3 * i] = rx[i] - 0.12 * ry[i]; rain.at[3 * i + 1] = ry[i]; rain.at[3 * i + 2] = rz[i]; }
+  rain.update();
+});
+const scale = () => (wind.value < 38 ? 'EF0' : wind.value < 50 ? 'EF1' : wind.value < 61 ? 'EF2' : wind.value < 75 ? 'EF3' : wind.value < 90 ? 'EF4' : 'EF5');
+LAB.number('Strength', scale);
+LAB.number('Wind', () => (wind.value * 2.237).toFixed(0) + ' mph');
+LAB.number('Pressure drop', () => (1.0 * wind.value ** 2 / 100).toFixed(0) + ' hPa');
+LAB.number('Width at the ground', () => (radius(0) * 300).toFixed(0) + ' m');
+LAB.caption('Air that is pulled inward spins faster, like a skater');
+#end

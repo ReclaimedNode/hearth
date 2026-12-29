@@ -196,7 +196,7 @@ USUAL = {"Checking Python": 5, "Installing files": 1, "Building the index": 1, "
          "ffmpeg": 35, "pdftotext": 5, "Chromium": 45, "Local voice": 120, "Local ears": 90, "Builders": 60, "The 3D libraries": 20, "The Studio": 90, "PostgreSQL": 25, "Setting up web search": 60}
 ALWAYS = ("Checking Python", "Installing files", "Building the index", "Service user", "Waiting for", "Checking that everything works")
 LAST = "Checking that everything works"
-HEAVY = {"AF": 75, "E": 24, "T": 14, "G": 9, "P": 8, "W": 8}      # the self-tests that take long; the others about LIGHT seconds
+HEAVY = {"AF": 21, "E": 24, "T": 14, "G": 9, "P": 8, "W": 8}      # the self-tests that take long; the others about LIGHT seconds
 LIGHT = 2.5
 
 

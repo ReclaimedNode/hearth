@@ -300,6 +300,8 @@ for m in people:
             shutil.copy(p, m["home"])
         elif f in ("bays", "viewer", "agent", "workshop"):
             shutil.copytree(p, os.path.join(m["home"], f), ignore=shutil.ignore_patterns("__pycache__", "vendor", "faces"))
+    own = os.path.join(m["home"], "family_link.py"); text = open(own, encoding="utf-8").read(); assert text.count("PULL_EVERY = 60") == 1
+    open(own, "w", encoding="utf-8").write(text.replace("PULL_EVERY = 60", "PULL_EVERY = 2"))       # this copy looks every two seconds, so that nobody waits a minute for a name
     open(os.path.join(m["home"], "notes", f"{m['name']} private.md"), "w").write(f"# {m['name']} private\n\nOnly {m['name']} sees this.\n")
     fam = {"name": "Test", "can_write": m["role"] == "adult", "database": {"url": "sqlite://" + shared, **({} if m["role"] == "adult" else {"readonly": True})}}
     cfg = FS.member_config(hub, m, m["port"], m["secret"], fam, {}, DOOR)

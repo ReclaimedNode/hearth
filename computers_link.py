@@ -4,11 +4,11 @@
   each computer runs the small Jarvis Hands agent (agent/jarvis_hands_agent.py, served here as an installer):
       GET /agent/download?os=mac       -> "Jarvis Hands (Mac).zip"      (Jarvis Hands.command + Uninstall)
       GET /agent/download?os=windows   -> "Jarvis Hands (Windows).zip"  (Install Jarvis Hands.cmd + .ps1 + Uninstall)
-  the agent says hello, both sides show the same 6-digit code, an allowed person says yes ("pair OFFICE-MAC"):
+  the agent says hello, both sides show the same 6-digit code, an allowed person says yes ("pair Study-Mac"):
       POST /api/computers/hello, /api/computers/reveal (from agents)   GET /api/computers/check?id= (agent polling)
       GET /api/computers (the Tools panel)   POST /api/computers/pair | /api/computers/unpair {id, person, confirm}
   then "take the wheel and ..." drives the computer the request came from (or the one named), through
-  hands_link's loop and laws, with ONE shared GUI model (UI-TARS in oMLX on the Mac Studio, config "hands").
+  hands_link's loop and laws, with ONE shared GUI model (config "hands").
 
 Pairing and every later request are cryptographically bound to the agent (see the agent's docstring): the secret is
 agreed by Diffie-Hellman and never sent; requests are HMAC-signed; responses are signed back. Tokens live in
@@ -70,7 +70,7 @@ def paired():
 
 
 def people(cfg):
-    return [str(x) for x in ((cfg.get("hands") or {}).get("people") or ["Sam"])]
+    return HL.who_may(cfg)
 
 
 def allowed(cfg, person):
@@ -137,6 +137,9 @@ class RemoteIO:
         info = self.call("GET", "/info")
         self.os = info.get("os") or "mac"
         self.pts = tuple(int(v) for v in info["points"])
+        self.px = tuple(int(v) for v in info.get("pixels") or self.pts)
+        if not info.get("closeup"):
+            self.closeup = None                      # an older agent, or a Mac app from before 0.6: whole pictures only
         self.no_screen_hint = (f"I can't see {comp['name']}'s screen, sir. "
                                + ("Turn on Screen Recording for Python there (System Settings > Privacy & Security), and "
                                   "make sure its display is awake." if self.os == "mac" else "Make sure it is unlocked and awake."))
@@ -174,6 +177,11 @@ class RemoteIO:
 
     def grab(self, w, h):
         d = self.call("POST", "/screen", {"w": w, "h": h}, timeout=40)
+        return (d or {}).get("b64")
+
+    def closeup(self, w, h, x, y, wide, high):
+        """A part of the screen (in points), as sharp as it really is."""
+        d = self.call("POST", "/screen", {"w": w, "h": h, "part": [x, y, wide, high]}, timeout=40)
         return (d or {}).get("b64")
 
     def cursor(self):
@@ -282,6 +290,7 @@ def _gate(cfg, person):
 
 def _takeover(cfg, person, a):
     _gate(cfg, person)
+    HL.claude_said(a)
     task = str(a.get("task") or "").strip()
     if not task:
         raise tools.ToolError("what should I do on the computer, sir?")
@@ -291,23 +300,35 @@ def _takeover(cfg, person, a):
     if HL.RUN["active"]:
         raise tools.ToolError("I'm already at the wheel; say stop first")
     if kind == "local":
-        if not HL.start(task, person):
+        claude, no = HL.claude_wanted(cfg, a)
+        if no:
+            raise tools.ToolError(no)
+        if not HL.start(task, person, claude=claude):
             raise tools.ToolError("I'm already at the wheel; say stop first")
         return {"ok": True, "say": "Taking the wheel, sir. Say stop, or move the mouse, and I'll let go."}
-    if not model_ok(cfg, fresh=True):
-        raise tools.ToolError(f"the screen model isn't answering ({STATE['model']['why']}); it runs in oMLX on the Mac Studio")
+    claude, no = HL.claude_wanted(cfg, a)
+    if no:
+        raise tools.ToolError(no)
+    if not claude and not model_ok(cfg, fresh=True):
+        raise tools.ToolError(f"the screen model isn't answering ({STATE['model']['why']}). Its address is hands.url in config.json")
     try:
         rio = RemoteIO(c)
     except StopRun as e:
         raise tools.ToolError(str(e))
-    if not HL.start(task, person, io=rio):
+    if not HL.start(task, person, io=rio, claude=claude):
         raise tools.ToolError("I'm already at the wheel; say stop first")
     return {"ok": True, "say": f"Taking the wheel on {c['name']}, sir. Say stop, move the mouse there, or hold Esc, and I'll let go."}
 
 
+def _orders(cfg, person, a):
+    _gate(cfg, person)
+    return HL.change_orders(person, str(a.get("do") or "show"), str(a.get("text") or ""))
+
+
 def _summary_takeover(a):
+    HL.claude_said(a)
     a.setdefault("_ip", _client_ip())          # remember which device asked, for the yes that follows
-    return f"take control of {_target_label(STATE['cfg'], a)}'s mouse and keyboard to: {a.get('task')}"
+    return f"take control of {_target_label(STATE['cfg'], a)}'s mouse and keyboard to: {a.get('task')}" + HL.claude_words(STATE["cfg"], a)
 
 
 def _stop(cfg, person, a):
@@ -407,7 +428,7 @@ def _unpair(cfg, person, a):
 
 
 HANDS_WORDS = (HL.HANDS_WORDS + r"|pair(?:ing)?|unpair|computers?|set up this (?:computer|pc|mac)|which computers|windows pc|"
-               r"laptop|macbook|mac studio|mac mini")
+               r"laptop|macbook|mac studio|mac mini|standing orders?|when(?:ever)? you (?:take over|drive|have the wheel)")
 
 
 def register_tools():
@@ -418,7 +439,8 @@ def register_tools():
                    "another paired computer in 'computer'. Always asks first; stops before purchases, payments and deletes; "
                    "never types passwords; lets go when sir moves the mouse, holds Esc, or says stop.",
                    {"task": {"type": "string", "description": "the task, in sir's words", "required": True},
-                    "computer": {"type": "string", "description": "a paired computer's name, if not the one sir is at"}},
+                    "computer": {"type": "string", "description": "a paired computer's name, if not the one sir is at"},
+                    "driver": {"type": "string", "description": "'claude' only when sir himself says that Claude should do it; otherwise leave it out"}},
                    "secure", _takeover, available=lambda cfg: bool(paired()) or (HL.IS_MAC and HL.configured(cfg)),
                    group="hands", summary=_summary_takeover)
     tools.register("computer_stop", "Stop controlling the computer right now and hand the screen back (sir said stop, hands off, let go, hand me back the screen).", {},
@@ -429,6 +451,10 @@ def register_tools():
                    {"question": {"type": "string", "description": "what sir wants to do", "required": True},
                     "computer": {"type": "string", "description": "a paired computer's name, if not the one sir is at"}},
                    "act", _show, available=lambda cfg: bool(paired()) or (HL.IS_MAC and HL.configured(cfg)), group="hands")
+    tools.register("computer_orders",
+                   "Standing orders for screen takeover: what sir always wants when Jarvis drives a computer ('when you take over, always use Safari'). Add one, read them out, or take one away.",
+                   {"do": {"type": "string", "description": "add, show or remove", "required": True}, "text": {"type": "string", "description": "the order, in sir's words"}},
+                   "act", _orders, available=lambda cfg: bool(paired()) or (HL.IS_MAC and HL.configured(cfg)), group="hands")
     tools.register("list_computers", "List the computers set up for screen takeover, which are online, and any waiting to pair.",
                    {}, "read", _list, group="hands")
     tools.register("pair_computer", "Pair a computer that is waiting (it shows a 6-digit code) so Jarvis may drive its screen.",

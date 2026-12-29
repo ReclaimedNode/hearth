@@ -3,22 +3,24 @@
 > **Installed before 2.3.0?** Your hub keeps the names it has: where this page says `hearth-hub`, `/opt/hearth-...`, `/etc/hearth-...` or a service
 > called `hearth-...`, yours is `jarvis`, `/opt/jarvis-...` and so on. `/var/lib/hearth-changes` is `/var/lib/jarvis-family` there. An update never renames anything.
 
-One Hearth for every phone, tablet and computer in the house. The VM holds no models: brain, voice and ears are
-your LAN servers, and no model may ever be on the internet. Hearth himself may read the web and search it through
-your SearXNG (192.168.1.208:8888). The site is reachable only from inside your network.
+One Hearth for every phone, tablet and computer in the house. This page is one worked example: a virtual machine behind
+a reverse proxy, with brain, voice and ears on other computers at home. **Every name and address on it is made up**; put
+yours in. A simpler way in is [INSTALL.md](../INSTALL.md). The VM holds no models itself, and unless you allow a paid
+service every model has to be on your own network. Hearth himself may read the web and search it through a SearXNG of
+yours. The site is reachable only from inside your network.
 
 ```
-browser (any device) --https--> NPMPlus 192.168.1.206 --http--> VM :4700 (Hearth)
-                                                                  |-- brain  gpu-box 192.168.1.230:8000 (DeepSeek, vLLM)
-                                                                  |   also GPU-BOX-2 .204, Mac Studio oMLX .220
-                                                                  |-- voice  OFFICE-MAC 192.168.1.6:8881 (Kokoro)
-                                                                  '-- ears   OFFICE-MAC 192.168.1.6:8881 (Parakeet)
+browser (any device) --https--> reverse proxy 192.168.1.20 --http--> VM :4700 (Hearth)
+                                                                        |-- brain  a model server, 192.168.1.50:8000
+                                                                        |   (as many more as you like)
+                                                                        |-- voice  a speech server, 192.168.1.60:8881
+                                                                        '-- ears   the same one, or the VM itself
 ```
 
-## 1. Make the VM (Proxmox)
+## 1. Make the VM (Proxmox, VirtualBox, Hyper-V, a NAS, or a small computer of its own)
 
 - Debian 13 or Ubuntu Server 24.04/26.04, **1–2 vCPU, 2 GB RAM, 10 GB disk** (add 4 GB RAM and 6 GB disk for
-  `--with-local-ears`). VLAN 10 on vmbr2, a static IP (written as `VM_IP` below), qemu-guest-agent if you like.
+  `--with-local-ears`). A fixed address on your home network (written as `VM_IP` below).
 - It needs nothing else to *run*. Python 3 ships with both distros.
 
 ## 2. Install
@@ -63,10 +65,10 @@ runs the installer. From 1.7.0 Hearth can do this when you tell it to ("Hearth, 
 with sudo; it asks for sudo only for the install step.
 
 Options: `--with-chromium` lets preflight run its two live-browser checks (otherwise they WARN).
-`--firewall` limits port 4700 to NPMPlus and 192.168.1.0/24 with ufw. `--with-local-ears` puts faster-whisper
-on this VM's CPU as a fallback for OFFICE-MAC (slower; one-time download from PyPI and Hugging Face).
+`--firewall` limits port 4700 and SSH to your home network with ufw; the installer finds out which one that is. `--with-local-ears` puts faster-whisper
+on this VM's CPU, for a home without a speech server, or for when it is off (slower; one-time download from PyPI and Hugging Face).
 
-## 3. NPMPlus (192.168.1.206): Proxy Host
+## 3. The reverse proxy (NPMPlus as the example; Caddy, Traefik or nginx do the same)
 
 | field | value |
 |---|---|
@@ -82,8 +84,8 @@ If `/hear` ever returns 413, add `client_max_body_size 4m;` under Advanced.
 
 ## 4. DNS
 
-- **Technitium**: add `A hearth.example.com -> 192.168.1.206` in your example.com zone.
-- **Cloudflare**: add **no** record for `hearth`. (Only the DNS-challenge TXT record, which NPMPlus creates and
+- **The DNS server at home** (your router, Pi-hole, AdGuard Home, Technitium): `hearth.example.com` points to the reverse proxy, here `192.168.1.20`.
+- **Cloudflare**: add **no** record for `hearth`. (Only the DNS-challenge TXT record, which the proxy creates and
   removes itself.) Hearth has no login, so it must never be public. Preflight checks this: if the name ever
   resolves to a public address it fails loudly. Hearth itself refuses any request that arrives through Cloudflare.
 - **From outside the house** (optional, 1.2.0): the one exception is Cloudflare Access, with its own sign-in in
@@ -103,25 +105,24 @@ and Hands-free / Hold to talk work because the page is https.
 
 ## Everything else that has to be installed or running
 
-| Where | What | Needed for | Status today |
+| Where | What | Needed for | How |
 |---|---|---|---|
 | VM | Python 3.9+ (stdlib only) | everything | ships with Debian/Ubuntu |
 | VM | systemd, curl | service + installer checks | ships with Debian/Ubuntu |
 | VM | ufw | `--firewall` (optional) | `apt install ufw` |
 | VM | Chromium | preflight live mute + no-WebGL checks (optional) | `--with-chromium` |
 | VM | python3-venv, faster-whisper + 2 Whisper models | ears on the VM itself (optional) | `--with-local-ears` |
-| NPMPlus 192.168.1.206 | proxy host + Let's Encrypt cert (DNS challenge) + LAN access list | https, so microphones work | to add (step 3) |
-| Technitium | `hearth.example.com` A record → 192.168.1.206 | the name | to add (step 4) |
-| Cloudflare | API token for the DNS challenge; **no** public record | the cert | you likely have one already |
-| gpu-box 192.168.1.230 | vLLM serving `dsv41-flash` on :8000 | the brain (boot) | running |
-| GPU-BOX-2 192.168.1.204 | vLLM serving Qwen4-35B-A3B on :8000, reached through LiteLLM (192.168.1.209:4000, model `qwen`) | "switch to the second brain" | running |
-| Mac Studio 192.168.1.220 | TensorFold serving DeepSeek-V4.1-Flash on :8001, reached through LiteLLM (model `main-mac`) | "switch to studio" | running |
-| OFFICE-MAC 192.168.1.6 | mlx_audio on :8881 with Kokoro-82M (voice) and Parakeet (ears) | voice + hearing | running |
-| SearXNG LXC 192.168.1.208 | SearXNG on :8888 with `json` in `search.formats` | web search | running, JSON on |
+| the reverse proxy | a proxy host + a Let's Encrypt cert (DNS challenge) + a list that lets only your network in | https, so microphones work | step 3 |
+| your DNS server | `hearth.example.com` → the reverse proxy | the name | step 4 |
+| Cloudflare | API token for the DNS challenge; **no** public record | the cert | your Cloudflare dashboard |
+| a computer that can run a model | a model server with an OpenAI-style address (llama.cpp, vLLM, Ollama, LM Studio, oMLX, ...) | the brain | `sudo ./deploy/setup.sh model`; which model: `deploy/MODELS.md` |
+| more of them (optional) | other models, straight or through a router such as LiteLLM | "switch to ..."; another one steps in when the first is off | Settings, Brains |
+| a computer for speech (optional) | a speech server with an OpenAI-style address, for example mlx_audio with Kokoro and Parakeet | voice + hearing | without it: `--with-local-voice`, `--with-local-ears` |
+| the VM, or any other machine | SearXNG with `json` in `search.formats` | web search | `--with-search` sets one up |
 | VM | outbound internet (HTTP/HTTPS) | reading pages, imports | needed for the web abilities |
 | each device | a current browser (Safari, Chrome, Edge, Firefox) | the page | nothing to install |
 
-If a speech server is down, the page falls back to the device's own on-device voice. If OFFICE-MAC's ears are
+If a speech server is down, the page falls back to the device's own on-device voice. If the ears are
 down and `--with-local-ears` is not installed, typing still works. Preflight tells you which.
 
 ## Day to day

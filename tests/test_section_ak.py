@@ -178,7 +178,7 @@ else:
     r = cleanchrome.test_page(AT + "/fine", browser, TOOLS, os.path.join(WORK, "p.png"), least=2)
     check("a page that works: no complaints, and a picture", r["ok"] and r["errors"] == [] and r["shot"] and open(os.path.join(WORK, "p.png"), "rb").read(4) == b"\x89PNG", r)
     r = cleanchrome.test_page(AT + "/bad", browser, TOOLS, least=2)
-    check("a page that doesn't: what nobody caught, what it reports, what is missing; not the icon", not r["ok"] and len(r["errors"]) == 3 and "nope is not defined" in r["errors"][0] and any("gone.js" in e and "404" in e for e in r["errors"])
+    check("a page that doesn't: what nobody caught, what it reports, what is missing; not the icon", not r["ok"] and len(r["errors"]) == 3 and any("nope is not defined" in e for e in r["errors"]) and any("gone.js" in e and "404" in e for e in r["errors"])
           and any("hm 7" in e for e in r["errors"]), r)
     r = cleanchrome.test_page(AT + "/", browser, TOOLS, least=2)
     check("a page that opens an alert() does not hold it up", r["ok"], r)

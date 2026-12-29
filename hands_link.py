@@ -5,25 +5,30 @@ machine (ported from V8.1's hands.py, which needed Claude computer use and an An
     "Jarvis, fill in this form for me"  ->  "Before I do that, sir: take control of the Mac ... Shall I go ahead?"
     -> "yes"  ->  screenshot -> the GUI model picks ONE action -> we do it -> screenshot -> ... until it says done.
 
-The model runs on the Mac Studio (mlx-vlm or oMLX, OpenAI-compatible, LAN-only through languard.open_lan):
+The model runs on a server at home (OpenAI-compatible, LAN-only through languard.open_lan):
   UI-TARS-1.5-7B (ByteDance, desktop GUI agent)   format "uitars"   Thought:/Action: click(start_box='(x,y)')
   Fara-7B        (Microsoft, web-browser agent)     format "fara"     <tool_call>{"name":"computer_use",...}</tool_call>
 Both are Qwen2.5-VL models that answer in ABSOLUTE pixels of the image they were given, so screenshots are sent
 at an exact size whose sides are multiples of 28 (the Qwen2.5-VL patch grid): nothing is resized behind our back
-and a coordinate maps straight back to the screen. ("coords": "relative1000" covers builds that answer 0-1000.)
+and a coordinate maps straight back to the screen. Some models answer in dots of the picture ("coords": "absolute"), newer ones
+in thousandths of it ("relative1000"). Nobody has to know which, nor what size
+of picture suits a model: get_to_know() shows a new one a drawn screen once and measures it.
 
 THE LAWS (kept from V8.1, enforced here in code, not in the prompt):
   * Taking the wheel is risk "secure": tools.py stops and asks sir first; nothing moves until he says yes.
   * STOP at any time: "stop" / the STOP button (POST /hands_stop) / grabbing the physical mouse (> 90 points).
-  * Step cap (max_steps, default 25) and a time cap (max_seconds, default 300).
-  * Never the final click on a purchase, payment, order, transfer or delete, and never types passwords or card
+  * Step cap (max_steps, default 400) and a time cap (max_seconds, default 1500); the same action twelve times in a row ends it as well.
+  * Never the final click on a purchase, payment, order, transfer, delete, send or publish, and never types passwords or card
     numbers: when the model's own thought or action says it is about to, the run stops and hands back to sir.
   * Mac only. On Linux (the household hub VM) this module loads quietly and registers nothing.
   * Needs Screen Recording + Accessibility for the Python that runs Jarvis (System Settings > Privacy & Security).
 
 config.json -> "hands": {"url": "http://127.0.0.1:8080/v1", "model": "mlx-community/UI-TARS-1.5-7B-8bit",
-                          "format": "uitars", "coords": "absolute", "api_key": "none", "max_steps": 25,
-                          "max_seconds": 300, "keep_images": 3, "ctrl_is_cmd": true, "allow_remote": false}
+                          "format": "uitars", "api_key": "none", "max_steps": 400,
+                          "max_seconds": 1500, "keep_images": 3, "ctrl_is_cmd": true, "allow_remote": false}
+
+2.5.0: a second look before a click (closeup: the place is shown again, as sharp as the screen really is, and the model points once more), standing orders (data/hands_orders.json), and Claude as another
+driver, off unless "claude" names a brain (hands_claude.py).
 """
 import base64
 import json
@@ -48,17 +53,22 @@ EVENTS = []
 EV_LOCK = threading.Lock()
 PENDING = {}                      # confirm_id -> task (the page's own Take-the-wheel button)
 
-DEFAULTS = {"url": "http://192.168.1.220:8000/v1", "model": "UI-TARS-1.5-7B-8bit", "format": "uitars",
-            "coords": "absolute", "api_key": "none", "max_steps": 25, "max_seconds": 300, "keep_images": 3,
-            "ctrl_is_cmd": True, "allow_remote": False, "enabled": True}
+# url: an example that belongs to nobody (languard refuses it), so no picture of a screen goes anywhere until the household has named its own server
+DEFAULTS = {"url": "http://192.0.2.220:8000/v1", "model": "UI-TARS-1.5-7B-8bit", "format": "uitars",
+            "coords": "", "api_key": "none", "max_steps": 400, "max_seconds": 1500, "keep_images": 3,
+            "ctrl_is_cmd": True, "allow_remote": False, "enabled": True, "closeup": None, "width": 0, "grid": 0, "claude": "", "claude_steps": 60, "claude_dollars": 1.0}
 SEND_WIDTH = {"uitars": 1288, "fara": 1428}          # 46 x 28 and 51 x 28 (Fara was trained at 1428 x 896)
+# What a new model is tried with, the quickest first. A model cuts a picture into tiles of 28 or 32 dots. When its sides don't come out even, some servers put a rim around it, and every click is a little off.
+TRY_SIZES = ((1288, 28), (1440, 32), (1932, 28), (1920, 32))
 GRAB_LIMIT_PTS = 90
+SAME_AGAIN = 12                   # the same action so many times in a row: it is stuck (a long page is scrolled in fewer)
+LOOKS_BACK = 40                   # turns of the run that the model is sent; with 400 steps the whole of it would not fit
 
 DANGER = ("buy", "purchase", "pay ", "payment", "checkout", "place order", "wire ", "send money",
           "delete account", "close account", "transfer", "confirm order")
 DANGER_STEP_RE = re.compile(r"\b(buy(?:ing)?|purchas\w*|pay(?:ment|ing)?|check ?out|place (?:the |my |your )?order|"
                             r"(?:confirm|submit|complete) (?:the |my |your )?(?:order|purchase|payment|transfer)|"
-                            r"delete|remove (?:the |my )?account|close (?:the |my )?account|transfer|send money|wire)\b", re.I)
+                            r"delete|remove (?:the |my )?account|close (?:the |my )?account|transfer|send(?:ing)?|publish(?:ing)?|(?:click|press|hit|tap)\w* (?:on )?(?:the )?['\"\u201c]?post|wire)\b", re.I)
 SECRET_RE = re.compile(r"\b(password|passcode|pass code|\bpin\b|credit card|card number|cvv|cvc|security code|"
                        r"social security|ssn|one[- ]time code|2fa|verification code)\b", re.I)
 
@@ -102,10 +112,10 @@ def screen_points():
     return int(b.size.width), int(b.size.height)
 
 
-def send_size(pw, ph, fmt):
-    """The exact size we send: width from the format, height kept in proportion, both multiples of 28."""
-    w = SEND_WIDTH.get(fmt, 1288)
-    h = max(28, int(round(ph * w / max(1, pw) / 28.0)) * 28)
+def send_size(pw, ph, fmt, width=0, grid=0):
+    """The exact size we send: width from the format, height kept in proportion, both multiples of the model's tiles."""
+    w, grid = int(width or SEND_WIDTH.get(fmt, 1288)), int(grid or 28)
+    h = max(grid, int(round(ph * w / max(1, pw) / grid)) * grid)
     return w, h
 
 
@@ -307,6 +317,8 @@ def parse_uitars(text, ctrl_is_cmd=True):
     for name, a in _split_calls(am.group(1) if am else t):
         name = name.lower()
         pt = _point(a.get("start_box") or a.get("point") or a.get("start_point"))
+        if pt is None and (a.get("y1") or a.get("y")):                 # some write it in two pieces: click(start_box='141', y1=21)
+            pt = _point(f"{a.get('start_box') or a.get('x1') or a.get('x') or ''} , {a.get('y1') or a.get('y')}")
         if name in ("click", "left_single"):
             pt and acts.append({"action": "left_click", "coordinate": pt})
         elif name in ("left_double", "double_click"):
@@ -433,7 +445,7 @@ call_user() # Submit the task and call the user when the task is unsolvable, or 
 - Use English in `Thought` part.
 - Write a small plan and finally summarize your next action (with its target element) in one sentence in `Thought` part.
 {os_note}
-- Never type a password, card number or one-time code: call_user() instead.
+{orders}- Never type a password, card number or one-time code: call_user() instead.
 {danger}
 ## User Instruction
 {task}
@@ -479,8 +491,85 @@ OS_NOTE = {"mac": "- This computer is a Mac: keyboard shortcuts use cmd (cmd c, 
 
 
 # ---------------------------------------------------------------- the model call
+
+
+# ---------------------------------------------------------------- standing orders: what somebody always wants (2.5.0). They are wishes; the laws are in the code and don't read them
+def _orders_file():
+    return os.path.join(tools.DATA, "hands_orders.json")
+
+
+def orders(person):
+    try:
+        with open(_orders_file(), encoding="utf-8") as f:
+            d = json.load(f)
+        return [str(x)[:200] for x in d.get(str(person).lower(), [])][:10]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def change_orders(person, do, text):
+    now, text = orders(person), re.sub(r"\s+", " ", text).strip()[:200]
+    do = do.strip().lower()
+    if do == "add" and text:
+        if len(now) >= 10:
+            raise tools.ToolError("there are ten standing orders already; take one away first")
+        now = [x for x in now if x.lower() != text.lower()] + [text]
+    elif do == "remove":
+        words = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2]
+        gone = now if text.lower() in ("all", "everything", "all of them") else [x for x in now if words and all(w in x.lower() for w in words)]
+        if not gone:
+            raise tools.ToolError("there is no such standing order")
+        now = [x for x in now if x not in gone]
+    elif do != "show":
+        raise tools.ToolError("add, show or remove?")
+    if do != "show":
+        try:
+            with open(_orders_file(), encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = {}
+        d[str(person).lower()] = now
+        os.makedirs(tools.DATA, exist_ok=True)
+        with open(_orders_file() + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.replace(_orders_file() + ".tmp", _orders_file())
+    return {"ok": True, "orders": now, "say": {"add": "Noted, sir. I'll keep to that whenever I'm at the wheel.", "remove": "Gone, sir."}.get(do) or ("Your standing orders, sir: " + "; ".join(now) + "." if now else "There are none, sir.")}
+
+
+# ---------------------------------------------------------------- Claude as the driver (2.5.0), off unless config.json names a brain
+def claude_said(a):
+    """"take over with Claude and open my notes": the page hands on everything behind "take over" as the task."""
+    m = re.match(r"\s*(?:with|using|by)\s+claude\b[\s,:]*(?:and\s+|then\s+|to\s+)?(.*)$", str(a.get("task") or ""), re.I | re.S)
+    if m:
+        a.update(task=m.group(1).strip(), driver="claude")
+
+
+def claude_wanted(cfg, a):
+    """-> (brain, None) when this task is for Claude, (None, None) for the model at home, or (None, why not)"""
+    if "claude" not in str(a.get("driver") or "").lower():
+        return None, None
+    import brainstream
+    import stage_brain
+    name = str(hcfg(cfg).get("claude") or "")
+    b = (cfg.get("brains") or {}).get(name)
+    if not b:
+        return None, "Claude may not drive here: that is switched off (config.json, hands.claude)"
+    ok, why = brainstream.usable(b)
+    if not ok or b.get("api") != "anthropic":
+        return None, f"I can't use Claude for that: {why or 'that brain is not Claude'}"
+    if not stage_brain.may_spend(cfg):
+        return None, "that costs money, and you may not spend any here"
+    return b, None
+
+
+def claude_words(cfg, a):
+    if not claude_wanted(cfg, a)[0]:
+        return ""
+    return f". Claude does it: pictures of the screen go to Anthropic, and it costs money, ${float(hcfg(cfg).get('claude_dollars') or 1):.2f} at the most"
+
+
 def call_model(h, messages, max_tokens=700):
-    body = json.dumps({"model": h["model"], "messages": messages, "max_tokens": max_tokens, "temperature": 0.0}).encode()
+    body = json.dumps({"model": h["model"], "messages": messages, "max_tokens": max_tokens, "temperature": 0.0, **(h.get("extra_body") or {})}).encode()
     headers = {"Content-Type": "application/json"}
     if str(h.get("api_key") or "none").lower() not in ("", "none"):
         headers["Authorization"] = "Bearer " + str(h["api_key"])
@@ -495,27 +584,125 @@ def _img(b64):
     return {"type": "image_url", "image_url": {"url": f"data:{mime};base64," + b64}}
 
 
+WEAK_AGAIN = 7 * 86400              # seconds: a model that found next to nothing is tried again after a week, its server may have been the reason
+KNOWN = {}                         # address and model -> {"coords", "width", "grid", "closeup"}: what get_to_know() found
+CHECK = os.path.join(ROOT, "workshop", "screen-check")
+ONCE_MORE = "I can't use that answer. Say it again with one action from the list, written exactly in that form, with the position as numbers."
+
+
+def answer(h, messages, model, once_more=True):
+    """-> (what it wrote, thought, actions). A model that only describes what to click is asked once more for the place."""
+    reply = model(h, messages)
+    thought, acts = parse(h["format"], reply, h.get("ctrl_is_cmd", True))
+    if not acts and once_more and str(reply or "").strip() and not RUN["stop"]:
+        second = model(h, [*messages, {"role": "assistant", "content": reply}, {"role": "user", "content": ONCE_MORE}])
+        said, acts = parse(h["format"], second, h.get("ctrl_is_cmd", True))
+        if acts:
+            reply, thought = second, thought or said
+    return reply, thought, acts
+
+
+def _known():
+    if not KNOWN:
+        try:
+            with open(os.path.join(tools.DATA, "hands-models.json"), encoding="utf-8") as f:
+                KNOWN.update({k: v for k, v in json.load(f).items() if isinstance(v, dict) and v.get("coords") in ("absolute", "relative1000")
+                              and not (v.get("weak") and time.time() - (v.get("at") or 0) > WEAK_AGAIN)})
+        except (OSError, ValueError, AttributeError):
+            pass
+    return KNOWN
+
+
+def get_to_know(h, model=None, say=None):
+    """Fills in h what nobody has set: how this model counts, what size of picture suits it and whether the close-up helps. It is shown a drawn screen once, with six small things to click, in one size after the
+    other until it hits them all: under two minutes on a home machine. A server that fails is asked next time; a model that found next to nothing isn't, for a week."""
+    say = say or (lambda s: None)
+    unset = [k for k in ("coords", "width") if not h.get(k)]
+    key = f"{str(h.get('url')).rstrip('/')} {h.get('model')} {h['format']}"
+    got = _known().get(key)
+    if unset and not got:
+        say("I don't know this screen model yet, sir. I'm trying it on a drawn screen first; that takes a minute or two, once.")
+        try:
+            with open(os.path.join(CHECK, "where.json"), encoding="utf-8") as f:
+                asked = json.load(f)
+            got = _try_sizes(h, asked, model or call_model)
+        except Exception as e:  # noqa: BLE001 - then it is tried as most of them do, and measured another time
+            sys.stderr.write(f"[hands] the check of the screen model: {e.__class__.__name__}: {str(e)[:120]}\n")
+        if got and not RUN["stop"]:
+            KNOWN[key] = got
+            sys.stderr.write(f"[hands] {h.get('model')}: {got}\n")
+            try:
+                os.makedirs(tools.DATA, exist_ok=True)
+                with open(os.path.join(tools.DATA, "hands-models.json"), "w", encoding="utf-8") as f:
+                    json.dump(KNOWN, f)
+            except OSError:
+                pass
+    got = got or {}
+    if got.get("weak") and unset:
+        say(f"This screen model found only {got.get('hits', 0)} of {got.get('of', 6)} things on a drawn screen, sir, so it will often miss. A better one would help.")
+    h["coords"] = h.get("coords") or got.get("coords") or "absolute"
+    if not h.get("width"):
+        h["width"], h["grid"] = got.get("width") or 0, got.get("grid") or 0
+    if h.get("closeup") is None:
+        h["closeup"] = got.get("closeup", True)
+    if int(h.get("width") or 0) > 1600:                     # large pictures fill its memory: fewer of the earlier ones go along
+        h["keep_images"] = min(2, int(h.get("keep_images") or 3))
+    return h
+
+
+def _try_sizes(h, asked, model):
+    tried = []
+    sizes = TRY_SIZES if h["format"] == "uitars" and not h.get("width") else ((int(h.get("width") or 1440), int(h.get("grid") or 32)),)
+    for width, grid in sizes:
+        w, high = send_size(16, 9, h["format"], width, grid)
+        name = os.path.join(CHECK, f"{w}x{high}.png")
+        if not os.path.isfile(name):                           # a size of the owner's own, or Fara's: only how it counts is found out, with the nearest picture
+            name, w, high = os.path.join(CHECK, "1440x800.png"), 1440, 800
+        with open(name, "rb") as f:
+            shot = base64.b64encode(f.read()).decode()
+        hits = {"absolute": 0, "relative1000": 0}
+        for task, (x, y, wide, tall) in asked:
+            if RUN["stop"]:
+                return None
+            _, _, acts = answer(h, build_messages(dict(h, orders=[]), task, False, [shot], [], w, high), model)
+            p = next((a["coordinate"] for a in acts if a.get("coordinate")), None)
+            for kind, (px, py) in {"absolute": (p[0] * 1000 / w, p[1] * 1000 / high), "relative1000": p}.items() if p else ():
+                hits[kind] += x - 1 <= px <= x + wide + 1 and y - 1 <= py <= y + tall + 1
+        kind = max(hits, key=hits.get)
+        tried.append((hits[kind], -len(tried), kind, width, grid))
+        if hits[kind] == len(asked):
+            break
+    best = max(tried)
+    if best[0] < 2:                                           # hits by luck decide nothing: as most models do it, and it isn't examined again before every takeover
+        return {"coords": "absolute", "closeup": True, "hits": best[0], "of": len(asked), "weak": True, "at": int(time.time())}
+    found = {"coords": best[2], "closeup": best[0] < len(asked) - 1, "hits": best[0], "of": len(asked)}
+    return dict(found, width=best[3], grid=best[4]) if len(sizes) > 1 else found
+
+
 def build_messages(h, task, danger, shots, replies, sw, sh, memo=()):
     """History with only the newest keep_images screenshots kept as pictures (bounded prompt, as V8.1 did)."""
     keep = max(1, int(h.get("keep_images") or 3))
     first_kept = max(0, len(shots) - keep)
+    since = max(0, len(replies) - LOOKS_BACK)
     def pic(i):
         return _img(shots[i]) if i >= first_kept else {"type": "text", "text": "(earlier screenshot omitted)"}
     if h["format"] == "fara":
         tool = json.loads(json.dumps(FARA_TOOL).replace("{W}", str(sw)).replace("{H}", str(sh)))
         msgs = [{"role": "system", "content": FARA_SYSTEM.format(tools=json.dumps(tool))}]
         intro = task + (" (This is close to a purchase or other final step: stop before it.)" if danger else "")
+        if h.get("orders"):
+            intro += "\nThe user always wants: " + "; ".join(h["orders"])
         if memo:
             intro += "\nFacts noted so far: " + "; ".join(memo)
         msgs.append({"role": "user", "content": [{"type": "text", "text": intro}, pic(0)]})
-        for i, r in enumerate(replies):
+        for i, r in list(enumerate(replies))[since:]:
             msgs.append({"role": "assistant", "content": r})
             msgs.append({"role": "user", "content": [{"type": "text", "text": "Here is the screen after that action."}, pic(i + 1)]})
         return msgs
     d = "- This task is close to a purchase, payment or other final step: fill everything in, then call_user() before the final click.\n" if danger else ""
     msgs = [{"role": "user", "content": UITARS_PROMPT.replace("{os_note}", OS_NOTE.get(h.get("os") or "mac", OS_NOTE["mac"]))
-             .replace("{danger}", d).replace("{task}", task)}]
-    for i, r in enumerate(replies):
+             .replace("{orders}", "".join(f"- The user always wants: {x}\n" for x in h.get("orders") or [])).replace("{danger}", d).replace("{task}", task)}]
+    for i, r in list(enumerate(replies))[since:]:
         msgs.append({"role": "user", "content": [pic(i)]})
         msgs.append({"role": "assistant", "content": r})
     msgs.append({"role": "user", "content": [pic(len(shots) - 1)]})
@@ -558,9 +745,9 @@ def execute(a, h, sw, sh, pw, ph, io=None):
     io = io or sys.modules[__name__]
     k = a.get("action")
     pt = a.get("coordinate")
-    if k in ("left_click", "right_click", "double_click") and pt:
+    if k in ("left_click", "right_click", "double_click", "triple_click") and pt:
         x, y = _to_points(pt, h, sw, sh, pw, ph)
-        io.click_at(x, y, "right" if k == "right_click" else "left", 2 if k == "double_click" else 1)
+        io.click_at(x, y, "right" if k == "right_click" else "left", {"double_click": 2, "triple_click": 3}.get(k, 1))
         return True
     if k == "mouse_move" and pt:
         io.move_to(*_to_points(pt, h, sw, sh, pw, ph))
@@ -593,11 +780,24 @@ def execute(a, h, sw, sh, pw, ph, io=None):
     return False
 
 
+ENTER = ("enter", "return", "kp_enter")
+EDITING = {"a", "c", "v", "x", "z", "y", "f", "l", "t", "n", "w", "r", "b", "i", "u", "tab", "space", "home", "end", "left", "right", "up", "down", "pageup", "pagedown", "esc", "escape", "plus", "minus", "0"}
+
+
+def sends(a):
+    """Could this be the last press of something: Enter, alone or held with others (Ctrl+Enter sends in many programs), text that ends with one, or a shortcut that isn't one of the ordinary ones."""
+    text = str(a.get("text") or "")
+    if a.get("action") == "type":
+        return bool(re.search(r"[\r\n]\s*$", text))
+    keys = [k for k in re.split(r"[+\s]+|(?<=\w)-(?=\w)", text.lower()) if k]
+    return any(k in ENTER for k in keys) or len(keys) > 1 and any(k in ("ctrl", "control", "cmd", "command", "meta", "super", "win", "alt", "option") for k in keys) and keys[-1] not in EDITING
+
+
 def is_final_step(thought, a):
     """The code-level law: no final click on a purchase/payment/order/delete, no typing secrets."""
     k = a.get("action")
     said = f"{thought} {a.get('text') or ''}"
-    if k in ("left_click", "double_click", "key") and (k != "key" or (a.get("text") or "") in ("enter", "return")):
+    if k in ("left_click", "double_click", "triple_click") or k in ("key", "type") and sends(a):
         if DANGER_STEP_RE.search(thought or ""):
             return "final"
     if k == "type" and SECRET_RE.search(said):
@@ -620,34 +820,80 @@ class MacIO:
     open_url = staticmethod(lambda u: open_url(u))
 
 
-def run(task, person="", io=None, model=None):
+CLOSE = 3                         # a close-up shows a third of the screen's width and height
+
+
+def second_look(h, task, thought, a, io, model, sw, sh, pw, ph):
+    """The place it wants to click, shown again as sharp as the screen really is, and the model points once more. Big screens are sent much smaller than they are, and a small button is then only a few dots.
+    -> (what it says now, the action), as it was when there is nothing to gain or no clear answer"""
+    if h.get("closeup") is False or not getattr(io, "closeup", None) or a.get("action") not in ("left_click", "right_click", "double_click") or not a.get("coordinate"):
+        return thought, a
+    if getattr(io, "px", (pw, ph))[0] < 1.4 * sw:      # it saw nearly every dot already
+        return thought, a
+    x, y = _to_points(a["coordinate"], h, sw, sh, pw, ph)
+    wide, high = pw // CLOSE, ph // CLOSE
+    left, top = max(0, min(pw - wide, x - wide // 2)), max(0, min(ph - high, y - high // 2))
+    try:
+        shot = io.closeup(sw, sh, left, top, wide, high)
+        if not shot:
+            return thought, a
+        reply = model(h, build_messages(dict(h, keep_images=1), f"{task}\nThis picture is a close-up of the part of the screen that matters now. Do only this one step: {thought or 'click the thing in the middle'}", False, [shot], [], sw, sh))
+        said, acts = parse(h["format"], reply, h.get("ctrl_is_cmd", True))
+    except Exception as e:  # noqa: BLE001
+        if getattr(e, "stop_run", False):
+            raise
+        return thought, a
+    if len(acts) != 1 or acts[0].get("action") != a["action"] or not acts[0].get("coordinate"):
+        return thought, a
+    cx, cy = _to_points(acts[0]["coordinate"], h, sw, sh, wide, high)
+    if abs(left + cx - x) > .35 * wide or abs(top + cy - y) > .35 * high:      # somewhere else altogether: then the first look counts, which saw everything
+        return thought, a
+    full = ((left + cx + .5) * sw / pw, (top + cy + .5) * sh / ph)
+    if h.get("coords") == "relative1000":
+        full = (full[0] * 1000 / sw, full[1] * 1000 / sh)
+    return f"{thought} {said}".strip(), dict(a, coordinate=full)
+
+
+def run(task, person="", io=None, model=None, claude=None):
     """The takeover loop. io is the screen being driven: this Mac (MacIO) or a paired computer's agent
     (computers_link.RemoteIO): same methods, plus optional .os ("mac"/"windows"), .begin(task, seconds), .end()."""
     io, model = io or MacIO, model or call_model
     h = hcfg()
-    h["os"] = getattr(io, "os", "mac")
+    h["os"], h["orders"] = getattr(io, "os", "mac"), orders(person)
+    driver = None
     if h["os"] != "mac":
         h["ctrl_is_cmd"] = False                  # on Windows ctrl stays ctrl
     began = False
     try:
+        if model is call_model and not claude:              # before the computer is taken over
+            get_to_know(h, say=lambda s: emit("say", s))
+            if RUN["stop"]:
+                emit("done", "Stopped, sir.")
+                return
         if hasattr(io, "begin"):
-            io.begin(task, float(h.get("max_seconds") or 300))
+            io.begin(task, float(h.get("max_seconds") or 1500))
             began = True
         pw, ph = io.screen_points()
-        sw, sh = send_size(pw, ph, h["format"])
+        sw, sh = send_size(pw, ph, h["format"], h.get("width"), h.get("grid"))
         shot = io.grab(sw, sh)
         if not shot:
             emit("error", getattr(io, "no_screen_hint", None) or "I can't see the screen, sir. Grant Screen Recording to the Python "
                           "that runs Jarvis (System Settings > Privacy & Security > Screen Recording), then ask again.")
             return
+        if claude:
+            import hands_claude
+            h.update(coords="absolute", width=0, grid=0, closeup=h.get("closeup") is not False, max_steps=min(int(h.get("max_steps") or 400), int(h.get("claude_steps") or 60)))
+            part = getattr(io, "closeup", None)
+            driver = hands_claude.Claude(claude, task, (sw, sh), h["os"], "\n".join("  - " + x for x in h["orders"]), limit=h.get("claude_dollars") or 1.0,
+                                         close=part and (lambda x, y, w, k: part(*send_size(max(1, int(w * pw / sw)), int(k * ph / sh), h["format"]), int(x * pw / sw), int(y * ph / sh), int(w * pw / sw), int(k * ph / sh))))
         danger = any(d in task.lower() for d in DANGER)
         shots, replies, memo = [shot], [], []
-        last_cursor, t0 = None, time.time()
-        for _step in range(int(h.get("max_steps") or 25)):
+        last_cursor, t0, same = None, time.time(), ("", 0)
+        for _step in range(int(h.get("max_steps") or 400)):
             if RUN["stop"]:
                 emit("done", "Stopped, sir.")
                 return
-            if time.time() - t0 > float(h.get("max_seconds") or 300):
+            if time.time() - t0 > float(h.get("max_seconds") or 1500):
                 emit("done", "That has taken long enough, sir; I'll pause here.")
                 return
             if last_cursor:
@@ -655,20 +901,35 @@ def run(task, person="", io=None, model=None):
                 if ((cx - last_cursor[0]) ** 2 + (cy - last_cursor[1]) ** 2) ** 0.5 > GRAB_LIMIT_PTS:
                     emit("done", "You've taken the wheel, sir; I'll step back.")
                     return
-            try:
-                reply = model(h, build_messages(h, task, danger, shots, replies, sw, sh, memo))
-            except Exception as e:  # noqa: BLE001
-                emit("error", f"The GUI model did not answer, sir: {str(e)[:140]}")
-                return
+            reply = None
+            for again in (False, True):                      # one hiccup in a long run is no reason to let go; two are
+                try:
+                    if driver:
+                        reply = driver.step(shot)
+                    else:
+                        reply, thought, acts = answer(h, build_messages(h, task, danger, shots, replies, sw, sh, memo), model)
+                    break
+                except Exception as e:  # noqa: BLE001
+                    if again or RUN["stop"]:
+                        emit("error", f"{'Claude' if driver else 'The GUI model'} did not answer, sir: {str(e)[:140]}")
+                        return
+                    time.sleep(2)
             if RUN["stop"]:
                 emit("done", "Stopped, sir.")
                 return
             replies.append(reply)
-            thought, acts = parse(h["format"], reply, h.get("ctrl_is_cmd", True))
+            if driver:
+                thought, acts = reply
+                acts = [dict(a, text=norm_keys(a.get("text") or "", h.get("ctrl_is_cmd", True))) if a["action"] == "key" else a for a in acts] if acts else [{"action": "done", "text": thought}]
             if thought:
                 emit("say", thought[:240])
             if not acts:
                 emit("error", "The model gave me no action I understand, sir, so I've stopped.")
+                return
+            now = json.dumps(acts, sort_keys=True, default=str)
+            same = (now, same[1] + 1 if now == same[0] else 1)
+            if same[1] >= SAME_AGAIN:
+                emit("done", "I keep doing the same thing and it leads nowhere, sir, so I've stopped.")
                 return
             for a in acts:
                 if RUN["stop"]:
@@ -683,7 +944,13 @@ def run(task, person="", io=None, model=None):
                 if a["action"] == "memo":
                     memo.append(a.get("text") or "")
                     continue
-                law = is_final_step(thought, a)
+                law, say = is_final_step(thought, a), thought
+                if not law and not driver:
+                    say, a = second_look(h, task, thought, a, io, model, sw, sh, pw, ph)
+                    law = is_final_step(say, a)
+                    if RUN["stop"]:
+                        emit("done", "Stopped, sir.")
+                        return
                 if law == "final":
                     emit("done", "It's ready for your click, sir. I've stopped before anything final.")
                     return
@@ -706,6 +973,10 @@ def run(task, person="", io=None, model=None):
                 emit("error", "I lost sight of the screen, sir.")
                 return
             shots.append(shot)
+            for i in range(len(shots) - max(1, int(h.get("keep_images") or 3)) - 1, -1, -1):      # pictures it is not sent any more
+                if shots[i] is None:
+                    break
+                shots[i] = None
         emit("done", "I've done what I safely can in one go, sir.")
     except Exception as e:  # noqa: BLE001
         emit("done" if getattr(e, "stop_run", False) else "error", str(e) if getattr(e, "stop_run", False) else f"Something went wrong, sir: {str(e)[:140]}")
@@ -722,14 +993,14 @@ def run(task, person="", io=None, model=None):
 _START_LOCK = threading.Lock()
 
 
-def start(task, person="", io=None, model=None):
+def start(task, person="", io=None, model=None, claude=None):
     with _START_LOCK:                              # the chat tool and /hands_go can't both take the wheel
         if RUN["active"]:
             return False
         RUN.update({"active": True, "stop": False, "task": task, "started": time.time(), "person": person})
     with EV_LOCK:
         EVENTS.clear()
-    threading.Thread(target=run, args=(task, person, io, model), daemon=True, name="hands").start()
+    threading.Thread(target=run, args=(task, person, io, model, claude), daemon=True, name="hands").start()
     return True
 
 
@@ -738,13 +1009,14 @@ def show_me(question, io=None, model=None):
     """One look at the screen; the model's next click becomes a sentence. Nothing is clicked."""
     io, model = io or MacIO, model or call_model
     h = hcfg()
+    if model is call_model:
+        get_to_know(h)
     pw, ph = io.screen_points()
-    sw, sh = send_size(pw, ph, h["format"])
+    sw, sh = send_size(pw, ph, h["format"], h.get("width"), h.get("grid"))
     shot = io.grab(sw, sh)
     if not shot:
         return {"ok": False, "error": "I can't see the screen: Screen Recording isn't granted to the Python that runs Jarvis."}
-    reply = model(h, build_messages(h, f"Show the user how to: {question}. Point at the ONE thing to click next.", False, [shot], [], sw, sh))
-    thought, acts = parse(h["format"], reply, h.get("ctrl_is_cmd", True))
+    _, thought, acts = answer(h, build_messages(h, f"Show the user how to: {question}. Point at the ONE thing to click next.", False, [shot], [], sw, sh), model)
     target = next((a for a in acts if a.get("coordinate")), None)
     if not target:
         return {"ok": True, "say": thought[:300] or "I couldn't find it on this screen, sir."}
@@ -879,6 +1151,12 @@ def handle(handler, method, raw_path, payload):
 
 
 # Only the people named in hands.people (default: Sam) may hand Jarvis the Mac, whichever device they ask from.
+def who_may(cfg):
+    """Who may hand over a computer: "hands": {"people": [...]}, else everyone this copy is for. (A child's own switch, off by itself, is asked besides: kid_limits.py.)"""
+    cfg = cfg or {}
+    return [str(x) for x in (cfg.get("hands") or {}).get("people") or cfg.get("people") or []]
+
+
 def _people_gate():
     t = tools.TOOLS.get("computer_takeover")
     if not t:
@@ -886,9 +1164,9 @@ def _people_gate():
     inner = t["fn"]
 
     def gated(cfg, person, a):
-        allowed = [str(x).lower() for x in ((cfg.get("hands") or {}).get("people") or ["Sam"])]
-        if str(person).lower() not in allowed:
-            raise tools.ToolError(f"only {', '.join(allowed)} may hand me the Mac")
+        allowed = who_may(cfg)
+        if str(person).lower() not in [x.lower() for x in allowed]:
+            raise tools.ToolError(f"only {', '.join(allowed) or 'the people named in config.json'} may hand me the Mac")
         return inner(cfg, person, a)
     t["fn"] = gated
 

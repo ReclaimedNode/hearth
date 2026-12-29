@@ -37,8 +37,8 @@ class No(Exception):
     """What was typed can't be used; the message is shown to the person."""
 
 
-def F(key, path, label, hint="", secret=False, kind="text", optional=False):
-    return {"key": key, "path": path, "label": label, "hint": hint, "secret": secret, "kind": kind, "optional": optional}
+def F(key, path, label, hint="", secret=False, kind="text", optional=False, options=()):
+    return {"options": options, "key": key, "path": path, "label": label, "hint": hint, "secret": secret, "kind": kind, "optional": optional}
 
 
 def _where(cfg, path, default=None):
@@ -157,6 +157,16 @@ def try_telegram(c):
     return f"Telegram knows it: @{str(((d or {}).get('result') or {}).get('username') or '?')[:60]}"
 
 
+def _try_maker(which):
+    def go(c):
+        import film_makers
+        try:
+            return film_makers.look(which, c["film"][which])
+        except film_makers.Trouble as e:
+            raise No(str(e).replace(", sir", "")) from None
+    return go
+
+
 def try_openai(c):
     _cloud("https://api.openai.com/v1/models", {"Authorization": "Bearer " + c["openai"]["api_key"]})
     return "OpenAI accepted the key"
@@ -178,6 +188,11 @@ def try_outside(c):
 
 
 # ---------------------------------------------------------------------------------------------- the list
+def _makers(*kinds):
+    import film_makers
+    return tuple((k, film_makers.KINDS[k]) for k in kinds)
+
+
 def ITEMS(people=(), single=False):
     nr = lambda n, k: ("network_review", n, k)      # noqa: E731
     out = [
@@ -202,6 +217,14 @@ def ITEMS(people=(), single=False):
         {"id": "photos", "group": "Making", "label": "Workshop photos", "does": "studio photos of what the Workshop built (OpenAI, a few cents each)", "test": try_openai, "names": "OpenAI",
          "how": "platform.openai.com, API keys. Pictures are made in the cloud, so this also allows cloud models.",
          "fields": [F("key", ("openai", "api_key"), "API key", secret=True)], "cloud": True},
+        {"id": "image", "group": "Making", "label": "Pictures", "does": "the still that a film begins with (the Camera)", "test": _try_maker("picture"), "names": "The picture program",
+         "how": "InvokeAI, ComfyUI, or a program that speaks like OpenAI. The address of the machine itself, or a name without a sign-in in front of it. Without a model it takes the first that fits.",
+         "fields": [F("url", ("film", "picture", "url"), "Address", "http://192.168.1.50:9090", kind="lan"), F("kind", ("film", "picture", "kind"), "Kind of program", kind="choice", optional=True, options=_makers("auto", "invoke", "comfyui", "openai")),
+                    F("model", ("film", "picture", "model"), "Model", "as it is called there; empty: the first that fits", optional=True), F("key", ("film", "picture", "api_key"), "API key, if it wants one", secret=True, optional=True)]},
+        {"id": "video", "group": "Making", "label": "Video", "does": 'short films from a still: "show me a cinematic volcano" (the Camera)', "test": _try_maker("video"), "names": "The video program",
+         "how": "ComfyUI with MiniMax-H3 (image to video), or with a recipe of your own: deploy/sections/MAKERS.md, The Camera. The address of the machine itself, or a name without a sign-in in front of it.",
+         "fields": [F("url", ("film", "video", "url"), "Address", "http://192.168.1.50:8188", kind="lan"), F("kind", ("film", "video", "kind"), "Kind of program", kind="choice", optional=True, options=_makers("auto", "comfyui")),
+                    F("model", ("film", "video", "model"), "Model", "as it is called there; empty: the first that fits", optional=True), F("recipe", ("film", "video", "recipe"), "Recipe of your own", "/path/on/the/hub/workflow.json; empty: MiniMax-H3", optional=True)]},
         {"id": "zabbix", "group": "Your network", "label": "Zabbix", "does": 'open problems, for "review the network"', "test": try_zabbix, "names": "Zabbix",
          "how": "A user with read permission only, then Users, API tokens, Create API token.",
          "fields": [F("url", nr("zabbix", "url"), "Address", "http://192.168.1.30", kind="lan"), F("token", nr("zabbix", "token"), "API token", secret=True)]},
@@ -248,13 +271,15 @@ def view(cfg, people=(), single=False):
         fs = []
         for f in it["fields"]:
             v = _where(cfg, f["path"])
-            row = {"key": f["key"], "label": f["label"], "hint": f["hint"], "secret": f["secret"], "kind": "tick" if f["kind"] == "tick" else "text"}
+            row = {"key": f["key"], "label": f["label"], "hint": f["hint"], "secret": f["secret"], "kind": f["kind"] if f["kind"] in ("tick", "choice") else "text"}
+            if f["options"]:
+                row["options"] = [list(o) for o in f["options"]]
             if f["secret"]:
                 row["set"] = real(v)
             elif f["kind"] == "proxy":
                 row["value"] = ", ".join(str(x) for x in v if real(x)) if isinstance(v, list) else ""
             else:
-                row["value"] = bool(v) if f["kind"] == "tick" else str(v) if real(v) else ""
+                row["value"] = bool(v) if f["kind"] == "tick" else "" if isinstance(v, dict) else str(v) if real(v) else ""
             fs.append(row)
         out.append({"id": it["id"], "group": it["group"], "label": it["label"], "does": it["does"], "how": it["how"], "on": is_set(cfg, it),
                     "tries": bool(it["test"]), "fields": fs})
@@ -277,6 +302,8 @@ def _clean(f, v):
     if not s:
         return ""
     k = f["kind"]
+    if k == "choice" and s not in [o[0] for o in f["options"]]:
+        raise No(f"{f['label']}: choose one of the list")
     if k == "lan":
         u = urllib.parse.urlsplit(s if "://" in s else "http://" + s)
         try:
@@ -333,9 +360,13 @@ def change(cfg, iid, values, clear=False, people=(), single=False):
         v = _clean(f, values.get(f["key"]))
         if f["secret"] and not v:
             if not real(old):
+                if f["optional"]:
+                    continue
                 raise No(f"{f['label']} is missing")
             if moved:
                 raise No("the address or the certificate box is new, so the key has to be typed again")
+            continue
+        if v == "" and isinstance(old, dict):          # written into the file by hand: an empty box leaves it alone
             continue
         if v == "" and not f["optional"]:
             raise No(f"{f['label']} is missing")

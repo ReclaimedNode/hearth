@@ -147,7 +147,7 @@ def _ffmpeg():
 
 
 def lan_transcribe(ogg):
-    """A Telegram voice note (ogg/opus) -> text, through the household's ears (Parakeet on OFFICE-MAC)."""
+    """A Telegram voice note (ogg/opus) -> text, through the household's ears (Parakeet on another computer)."""
     s = srv()
     bay = s.HEARS.get("network") or next(iter(s.HEARS.values()), None)
     ff = _ffmpeg()
@@ -166,7 +166,7 @@ def lan_transcribe(ogg):
 
 
 def lan_tts(text):
-    """Jarvis's voice for Telegram voice notes: Kokoro on OFFICE-MAC (or the local voice) -> ogg/opus via ffmpeg."""
+    """Jarvis's voice for Telegram voice notes: Kokoro on another computer (or the local voice) -> ogg/opus via ffmpeg."""
     s = srv()
     bay = s.VOICES.get("network") or next(iter(s.VOICES.values()), None)
     ff = _ffmpeg()
@@ -237,13 +237,13 @@ def _register_booking(cl):
     report = cl.call_report
     tools.register("booking_to_calendar", "Put the booking that Jarvis just made by phone on sir's calendar. Only after sir said yes to that.",
                    {"when": {"type": "string", "description": "day and time, only if sir says one that differs or was missing"}}, "act", lambda cfg, person, a: report.add_booking(a),
-                   available=lambda cfg: report.offer_stands(), group="google", summary=lambda a: "put the booking on your calendar", declined=lambda: report.drop_offer("he said no"))
+                   available=lambda cfg: report.offer_stands(), group="google", summary=lambda a: "put the booking on your calendar", declined=lambda a: report.drop_offer("he said no"))
 
 
     # "delete": it asks first, and a child may have it as well. What is then done keeps to that person's own limits anyway
     tools.register("orders_from_call", "Do what somebody asked for on a phone call that Jarvis made to sir, without giving the phone code.", {}, "delete",
                    lambda cfg, person, a: report.do_held(a), available=lambda cfg: report.held(),
-                   summary=lambda a: "do what I was asked on the phone: " + str(report.HELD.get("wishes") or "nothing is waiting"), declined=lambda: report.HELD.clear())
+                   summary=lambda a: "do what I was asked on the phone: " + str(report.HELD.get("wishes") or "nothing is waiting"), declined=lambda a: report.HELD.clear())
 
 
 def tell_app(person, text, title, question=None, kept=None):

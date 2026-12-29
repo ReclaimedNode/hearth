@@ -16,7 +16,7 @@ because Messages does).
         Receipts" on in Messages' iMessage settings, the person sees "Read")
   POST /inbox {after, from: [numbers]} -> {"ok": true, "next": <row>, "messages": [{id, from, text}]}  (token)
        (after null: just the current position, so nothing old is replayed)
-Config: ~/Library/Application Support/JarvisTexts/config.json {"token": "...", "allow": ["192.168.1.202"], "port": 4790}
+Config: ~/Library/Application Support/JarvisTexts/config.json {"token": "...", "allow": ["192.168.1.40"], "port": 4790}
 """
 import hmac
 import json

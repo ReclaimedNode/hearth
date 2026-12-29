@@ -104,6 +104,12 @@
     if ((m = /^\/fable-open\.html\?id=([a-z0-9-]{4,40})$/.exec(href))) {
       const d = await fetch(`/fable/world/${m[1]}/poll?after=999999`, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
       if (d && !d.error && window.__fableAdopt) window.__fableAdopt({ id: d.id, kind: d.kind, stage: d.stage, title: d.title || "", brief: "", status: d.status });
+    } else if ((m = /^\/lab-open\.html\?id=([a-f0-9]{12})$/.exec(href))) {
+      if (window.__labAdopt) window.__labAdopt(m[1]);
+    } else if ((m = /^\/bench-open\.html\?id=([a-f0-9]{12})$/.exec(href))) {
+      if (window.__benchAdopt) window.__benchAdopt(m[1]);
+    } else if ((m = /^\/(?:#film=|film-open\.html\?id=)([a-f0-9]{12})$/.exec(href))) {
+      if (window.__film) window.__film.follow(m[1]);
     } else if ((m = /^\/#team=(t[a-z0-9-]{4,40})$/.exec(href))) {
       if (window.__fable && window.__fable.open) window.__fable.open({ id: m[1], kind: "team", task: "" });
     } else if (/^\/video\/file\/[a-f0-9]{6,16}$/.test(href)) {

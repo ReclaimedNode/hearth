@@ -67,7 +67,7 @@ per-turn record (`/drill/connections`), whatever path it took.
 |---|---|---|---|---|
 | Brain (chat, `/see` vision, bay jobs, missions fleet) | the brain's `base_url` in `config.json` (`server.py:420,969`) | each question / job; one health check before a switch | A, or B for a cloud brain only with `network.models_lan_only: false` | `SENT` / `CLOUD` (`brain <name>: ...`) |
 | Reflex quick-answer model | `reflex.url` (`reflex_link.py:132,247`) | each turn when reflex is on | A | `SENT` (`reflex: ...`) |
-| Hands GUI model | `hands.url` (default Mac Studio 192.168.1.220) (`hands_link.py:488`, `computers_link.py:114`) | screen takeover; a status probe | A | `SENT` (`hands: ...`) |
+| Hands GUI model | `hands.url` (no default: until it is set nothing is contacted) (`hands_link.py:488`, `computers_link.py:114`) | screen takeover; a status probe | A | `SENT` (`hands: ...`) |
 | Voice (Kokoro / mlx-audio), VoiceStudio | profile `voice.url`, `voicestudio.url` (`voice.py:67`, `voicestudio_link.py:64`) | speaking; health checks; a 10-minute keep-warm | A | `SENT` (`voice ...`, `voicestudio: ...`) |
 | Ears (Parakeet/Whisper server) | profile `hearing.url` (`hear.py:182`) | each utterance; warm-up at boot | A | `SENT` (`ears ...`) |
 | Ears in-process (mlx-whisper / faster-whisper) | none: `HF_HUB_OFFLINE=1` forced | boot | n/a | n/a |
@@ -94,7 +94,7 @@ per-turn record (`/drill/connections`), whatever path it took.
 | Transfer to my machine | the hub, LAN only (`transfer_link.py:688`) | when you run the transfer installer | A / D | n/a (installer) |
 | OpenCode worker | the household brain only (`missions_link.py:257`) | Builder / app missions | A (or B if your brain is cloud) | `SPAWN` (+ the brain's own `SENT`/`CLOUD` is not seen: OpenCode calls it directly) |
 | Website teardown: clean Chrome + REA | the site you named, and whatever that page loads; Chrome's own services off (`cleanchrome.py`, `takeapart.py`) | "reverse engineer <site>" | C | `SPAWN` |
-| Teardown name check | DNS lookups of the domain names it guesses, through your system resolver (Technitium) (`site_names.py`) | same | C | not logged (DNS only) |
+| Teardown name check | DNS lookups of the domain names it guesses, through your system resolver (`site_names.py`) | same | C | not logged (DNS only) |
 | Builder smoke test | this server's `/mission_app/...` in a hidden, quiet Chrome | after a build | A | `SPAWN` |
 | ffmpeg | local files only | Telegram voice notes, phone audio | none | n/a |
 | macOS controls (`osascript`, `open`, `shortcuts run`, `networksetup`, `blueutil`, `pmset`, `mdfind`, `say`, `screencapture`) | local; `open <url>` opens your default browser when you ask | when you ask | your request | n/a |
@@ -120,14 +120,14 @@ per-turn record (`/drill/connections`), whatever path it took.
 | Hands-agent installers (Mac `.command`, Windows `.ps1`) | PyPI (pyobjc), winget (Python 3.12) | yes (`-- ... a one-time download`) |
 | Transfer installers (Mac/Windows) | winget (Python 3.12); macOS may offer the Command Line Tools | yes |
 | `drill.py`, `preflight.py`, `measure.py`, `tagtest.py`, `demo.py` | this Hearth only (`open_self`); a quiet headless Chrome | yes |
-| Hugging Face models for oMLX/mlx-audio/UI-TARS on the Mac Studio | you run `hf download ...` there | yours |
+| Hugging Face models for your model servers | you run `hf download ...` there | yours |
 
 ## 4. What remains that Hearth cannot control (clearly outside this code)
 
 - **The operating systems.** macOS (Apple push, iCloud, Siri, software update, OCSP/notarization checks when a program
   starts, Spotlight suggestions), Windows (Update, telemetry, SmartScreen, winget's source refresh), Ubuntu (apt
-  timers, `motd-news`, snap refresh, `ubuntu-advantage`, NTP), and Proxmox. Hearth starts none of these. Use your UniFi
-  firewall / Technitium DNS block lists if you want them quiet.
+  timers, `motd-news`, snap refresh, `ubuntu-advantage`, NTP), and Proxmox. Hearth starts none of these. Use your firewall or
+  a DNS block list if you want them quiet.
 - **The model and voice servers themselves.** oMLX, vLLM, llama-server, mlx-audio and VoiceStudio run their own
   update checks and model downloads (VoiceStudio's "Install local runtime" downloads several GB, once). Hearth only
   talks to them on the LAN.
@@ -151,7 +151,7 @@ per-turn record (`/drill/connections`), whatever path it took.
 - **Cloud brains when you allow them.** With `network.models_lan_only: false`, a cloud brain (Claude) receives what
   you ask it. It's logged as `CLOUD`, by your choice.
 - **DNS.** Validating `config.json` at boot resolves every configured host name (e.g. api.anthropic.com for the
-  Claude brain), and the teardown resolves the site names it guesses. These go to your system resolver (Technitium).
+  Claude brain), and the teardown resolves the site names it guesses. These go to your system resolver.
 
 ## 5. Keeping it this way
 

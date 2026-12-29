@@ -30,7 +30,9 @@ class StageHost {
     Object.assign(this, { id: job.id, kind: job.kind, stage: job.stage, status: "building", last: null });
     this.page = job.kind === "page";
     this.tell = options.onEvent || (() => {});
-    this.position = { after: 0, sketch: 0, finished: false };
+    this.position = { after: 0, sketch: 0, finished: false, turn: 1 };
+    this.midway = !!options.midway;                 // opened while it is being built: what was said so far is not said again
+    this.since = 0; this.lost = false;
     this.ready = false; this.closed = false; this.fresh = true; this.hurryUntil = 0; this.timer = 0;
     this.waiting = { shot: [], stl: [] };
     this.frame = frameFor(job, options);
@@ -47,27 +49,40 @@ class StageHost {
     const turn = (this.turn = {});                    // only the newest poll may schedule the next one
     if (this.ready) {
       const p = this.position;
-      const url = this.page ? `/fable/page/${this.id}/poll?after=${p.after}` : `/fable/world/${this.id}/poll?after=${p.after}&sk=${p.sketch}`;
+      const url = this.page ? `/fable/page/${this.id}/poll?after=${p.after}&turn=${p.turn}` : `/fable/world/${this.id}/poll?after=${p.after}&sk=${p.sketch}`;
       try {
         const news = await (await fetch(url, { cache: "no-store" })).json();
         if (this.closed || turn !== this.turn) return;
+        this.answers(true);
+        if (news?.error && !news.status) { this.status = "error"; this.over = true; this.event("failed", { message: "Hearth was restarted before that was finished, sir. Ask me again, and I'll begin anew." }); return; }
         if (news) { this.last = news; this.page ? this.passPage(news) : this.passWorld(news); this.event("data", news); this.follow(news); }
-      } catch (e) { /* the server is restarting, or the network blinked: ask again */ }
+      } catch (e) { this.answers(false); /* the server is restarting, or the network blinked: ask again */ }
     }
     if (this.closed || turn !== this.turn) return;
     this.timer = setTimeout(() => this.poll(), BUSY.has(this.status) || performance.now() < this.hurryUntil ? FAST : SLOW);
+  }
+  /** Nobody there for a while: that is said once, and so is it when somebody is there again. */
+  answers(yes) {
+    if (yes) { this.since = 0; if (this.lost) { this.lost = false; this.event("found"); } return; }
+    this.since ||= performance.now();
+    if (!this.lost && performance.now() - this.since > (window.__lostAfter || 15000)) { this.lost = true; this.event("lost"); }
   }
   passWorld(news) {
     const p = this.position;
     p.after = Math.max(p.after, ...(news.parts || []).map((part) => part.n));
     if (news.sketch_v !== undefined) p.sketch = news.sketch_v;             // a picture is sent once per version
-    if (this.fresh && news.status === "live") news.replay = true;          // a saved build: nothing in its history is spoken again
+    if (this.fresh && (news.status === "live" || this.midway)) news.replay = true;          // a saved build: nothing in its history is spoken again
     this.fresh = false;
     this.cmd("data", { d: news });
   }
   passPage(news) {
-    if (news.error) return this.event("failed", { message: news.error });
-    const p = this.position, html = news.chunk || "", done = news.status !== "building";
+    const p = this.position;
+    if (news.turn && news.turn !== p.turn) {          // the brain broke off and writes it anew: an empty page again, and from the top
+      Object.assign(p, { turn: news.turn, after: 0, finished: false });
+      this.ready = false; this.frame.src = `/fable/pv/${this.id}?turn=${news.turn}`;
+      return undefined;
+    }
+    const html = news.chunk || "", done = news.status !== "building";
     if (!html && (!done || p.finished)) return undefined;
     p.after = news.len || p.after + html.length;
     p.finished = done;
@@ -107,9 +122,12 @@ class StageHost {
   cmd(cmd, extra) { const w = this.frame.contentWindow; if (w) w.postMessage({ type: "fable-cmd", cmd, ...extra }, "*"); }       // "*": the sandboxed frame has no origin to name
   async say(text) { this.hurry(60000); const r = await this.send("say", { text }); this.poll(); return r; }
   edit(text) { this.hurry(60000); return this.send("edit", { text }); }
-  feed(image, said, source) {
+  async feed(image, said, source) {
     this.hurry(90000); this.poll();
-    return sendJson(`/fable/bench/${this.id}/feed`, { image, said: said || "", source: source || "upload" }, { error: "The bench did not answer, sir." });
+    const r = await sendJson(`/fable/bench/${this.id}/feed`, { image, said: said || "", source: source || "upload" }, { gone: true });
+    if (!r.gone) return r;
+    do await new Promise((ok) => setTimeout(ok, 900)); while (!this.closed && !this.over && (this.since || this.status === "looking"));      // the line broke, but the picture may have arrived: the news tell
+    return ["building", "live"].includes(this.last?.status) ? { ok: true, kind: this.last.kind } : { error: "The bench did not answer, sir." };
   }
   quick(op, value) { this.cmd(op, { value }); return this.send("quick", { op, value }); }
   beatDone() { this.cmd("beatDone"); }

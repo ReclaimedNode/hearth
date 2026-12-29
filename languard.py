@@ -674,7 +674,7 @@ def client_allowed(ip):
 
 if __name__ == "__main__":
     import sys
-    for u in sys.argv[1:] or ["http://127.0.0.1:8000", "http://192.168.1.230:8000", "https://api.openai.com/v1"]:
+    for u in sys.argv[1:] or ["http://127.0.0.1:8000", "http://192.168.1.50:8000", "https://api.openai.com/v1"]:
         try:
             print("OK     ", u, check_url(u))
         except NotLocal as e:

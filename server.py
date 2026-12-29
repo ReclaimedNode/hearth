@@ -10,7 +10,7 @@ Serves ONLY the viewer/ folder, plus:
 
 Two modes, both defined in config.json "profiles":
   local    every model runs on the machine hosting this server (127.0.0.1)
-  network  models on other servers on the LAN (gpu-box, OFFICE-MAC, ...)
+  network  models on other servers on the LAN (your model servers)
 Each browser picks its mode; the default is config.json "mode".
 
 MODELS ARE LAN ONLY: languard.py refuses any brain, voice or ears URL that resolves outside the local network,
@@ -20,11 +20,12 @@ page fetch goes through languard.open_web and is logged as WEB, so it can never 
 The page itself is locked down with a Content-Security-Policy that allows this server and nothing else.
 
 Host/port come from config.json "server", overridable with KG_HOST / KG_PORT
-(127.0.0.1 for one machine, 0.0.0.0 on the Proxmox box so the LAN can reach it).
+(127.0.0.1 for one machine, 0.0.0.0 on a hub so the LAN can reach it).
 """
 import hmac
 import base64
 import glob
+import gzip
 import hashlib
 import html
 import ipaddress
@@ -71,6 +72,10 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 import languard  # noqa: E402  required: the server will not run without the LAN guard
 import name_link  # noqa: E402
+import pagekeep  # noqa: E402  the page names its scripts with a mark, so that the browser keeps them
+import brainstream  # noqa: E402
+import money  # noqa: E402  what paid brains cost, and the most they may
+import standby  # noqa: E402  another brain steps in when one can't be reached
 import webguard  # noqa: E402  slow, half-sent and odd requests can't tie the server up
 import access_link  # noqa: E402  Cloudflare Access: the one way a request from the internet is let in
 
@@ -100,6 +105,10 @@ TOOL_MODULES = ("ha", "googlelink", "bay_adapter", "assist_link", "memory_link",
                 "missions_link", "compat_link", "teardown_link", "reflex_link", "voicestudio_link", "hands_link", "computers_link", "transfer_link",
                 "osctl_link", "phone_link", "sweep_link", "family_link", "texts_link",
                 "workshop_link", "team_link", "video_link",        # 1.1.0: V8.2's Workshop, Team and Studio, on the household brain
+                "lab_link",                                        # 2.5.0: simulations in a sealed room (after workshop_link: it uses its kit and its brain)
+                "bench_link",                                      # 2.5.0: parts to print (after lab_link: it is built on it)
+                "film_link",                                       # 2.5.0: a still and a short film of it (after lab_link and video_link)
+                "exam_link",                                       # 2.5.0: how good is a brain at each job (after lab_link, bench_link and film_link: it uses them)
                 "lists_link",                                      # 1.16.0: to-do and shopping lists (after ha, googlelink, compat_link)
                 "chores_link",                                     # 1.29.0: ChoreOps chores (after ha and lists_link: it says which one answers "chores")
                 "seerr_link", "netreview_link",                    # 1.30.0: media requests through Seerr; "review the network" (read only)
@@ -107,6 +116,8 @@ TOOL_MODULES = ("ha", "googlelink", "bay_adapter", "assist_link", "memory_link",
                 "update_link",                                     # 1.7.0: "update yourself" (asks root; after app_link and notify_link: it reports through them)
                 "lights_link",                                     # 2.0.0: lamps that glow while he talks (after ha)
                 "faces_link",                                      # 2.0.0: each person's own face for Jarvis, and the voice that goes with it
+                "ready_link",                                      # 2.5.1: "your film is ready" for whoever has put the phone away (after app_link)
+                "kid_link",                                        # 2.5.0: a child asks a grown-up for a feature (after family_link and app_link)
                 "health_link", "settings_link")                                     # 1.27.0: is every part working (last: it looks at the others)
 LOADED_TOOL_MODULES = {}
 if tools_mod is not None:
@@ -146,7 +157,37 @@ INDEX_PATH = os.path.join(ROOT, "brain-index.json")
 VOICES = {}                            # mode -> VoiceBay
 VOICE_MODE = {}                        # mode -> what X-Jarvis-Voice says right now
 
-NAMED = {}                             # (file, name, changed) -> the page in the household's own name for its assistant
+PACKED = (".js", ".mjs", ".css", ".html", ".json", ".svg", ".wasm")      # what gets a good deal smaller (pictures, sound and models are packed already)
+PACK_MOST = 16_000_000
+
+
+class Kept:
+    """The page's files as they go out, the ones asked for last: at most so many bytes."""
+
+    def __init__(self, most=6_000_000):
+        self.most, self.d, self.size, self.lock = most, {}, 0, threading.Lock()
+
+    def get(self, k):
+        with self.lock:
+            v = self.d.pop(k, None)
+            if v is not None:
+                self.d[k] = v                  # (the newest is last)
+            return v
+
+    def put(self, k, v):
+        with self.lock:
+            self.size += len(v) - len(self.d.pop(k, b""))
+            self.d[k] = v
+            while self.size > self.most:
+                self.size -= len(self.d.pop(next(iter(self.d))))
+
+
+PAGES = Kept()
+
+
+def page_salt(n):
+    """What else, beside its text, decides how a file of the page goes out. (Not the version: a file that an update leaves alone needn't travel again.)"""
+    return f"{n} {NAMING}"
 
 
 def script_hashes(body):
@@ -175,6 +216,10 @@ try:
     VERSION = open(os.path.join(ROOT, "VERSION"), encoding="utf-8").read().strip()   # see CHANGELOG.md
 except OSError:
     VERSION = "dev"
+try:
+    NAMING = hashlib.sha256(open(name_link.__file__, "rb").read()).hexdigest()[:12]      # how the assistant's name is put into a script
+except OSError:
+    NAMING = ""
 
 TOP_K = 6
 NOTE_CHARS = 1200          # per-note text sent to the model
@@ -315,11 +360,9 @@ def set_state(person, **kw):
 
 
 def brain_alias(cfg, name):
-    """'claude', 'cloud', 'deepseek' ... -> a shelf name. Per this household: 'cloud' means the LAN servers."""
+    """A nickname -> a shelf name: this household's own ("brain_aliases"), and a few words for a place. What a model is called is not guessed at here (guide_link.called)."""
     n = re.sub(r"[^a-z0-9]+", "", str(name or "").lower())
-    aliases = {"claude": "network", "cloud": "network", "external": "network", "deepseek": "network",
-               "gpu-box": "network", "remote": "network", "server": "network", "servers": "network",
-               "here": "local", "thismachine": "local", "qwen": "local", "mac": "local"}
+    aliases = {"server": "network", "servers": "network", "here": "local", "thismachine": "local"}
     aliases.update({k.lower(): v for k, v in (cfg.get("brain_aliases") or {}).items()})
     for shelf in cfg["brains"]:
         if re.sub(r"[^a-z0-9]+", "", shelf.lower()) == n:
@@ -329,13 +372,14 @@ def brain_alias(cfg, name):
 
 
 def describe(cfg, state):
+    import brainstream
     b = cfg["brains"][state["brain"]]
     v = (cfg["profiles"].get(state["voice"]) or {}).get("voice") or {}
     return {"brain": state["brain"], "brain_model": b["model"], "brain_label": b.get("label", state["brain"]),
             "brain_host": urllib.parse.urlsplit(b["base_url"]).hostname,
             "voice": state["voice"], "voice_profile": v.get("profile", "Jarvis"), "ears": state["ears"],
             "shelf": [{"name": n, "model": x["model"], "label": x.get("label", n),
-                       "keyed": str(x.get("api_key", "")) != PLACEHOLDER_KEY} for n, x in cfg["brains"].items()]}
+                       "cloud": brainstream.is_cloud(x), "keyed": str(x.get("api_key", "")) != PLACEHOLDER_KEY} for n, x in cfg["brains"].items()]}
 
 
 def terms(text):
@@ -456,6 +500,8 @@ def build_request(b, messages, max_tokens, tools=None, stream=False):
         url = base + "/chat/completions"
         headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
     body.update(b.get("extra_body") or {})
+    if b.get("api") != "anthropic":
+        brainstream.suited(b, body)
     return urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
 
 
@@ -579,10 +625,22 @@ def live_for(cfg, question):
     return Live(sink, lookup=lookup, fit=fit)
 
 
+def _sent_whole(b, raw):
+    """What came whole, if it is an answer. A web page, a list or anything else is none: then somebody else steps in"""
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        d = None
+    if isinstance(d, dict) and ("content" if b.get("api") == "anthropic" else "choices") in d:
+        return d
+    e = d.get("error") if isinstance(d, dict) else None
+    raise standby.NoAnswer(str(e.get("message") if isinstance(e, dict) else e)[:200] if e else standby.NONSENSE)
+
+
 def _read_stream(b, r, live):
     """A brain's answer arriving as events (both request shapes). -> text, usage, finish, tool_calls: the same four
     read_reply() gives for an answer that arrives whole."""
-    text, usage, finish, slots, order = "", {}, None, {}, []
+    text, usage, finish, slots, order, over = "", {}, None, {}, [], False
     anthropic = b.get("api") == "anthropic"
     for raw in r:
         line = raw.decode("utf-8", "replace").strip()
@@ -590,6 +648,7 @@ def _read_stream(b, r, live):
             continue
         d = line[5:].strip()
         if d == "[DONE]":
+            over = True
             break
         try:
             obj = json.loads(d)
@@ -597,6 +656,8 @@ def _read_stream(b, r, live):
             continue
         if not isinstance(obj, dict):
             continue
+        if obj.get("error") and not anthropic:
+            raise RuntimeError("brain stopped: " + str(obj["error"].get("message") if isinstance(obj["error"], dict) else obj["error"])[:200])
         if anthropic:
             kind = obj.get("type")
             if kind == "error":
@@ -646,6 +707,12 @@ def _read_stream(b, r, live):
         except ValueError:
             args = {"_unparsed": s["args"]}
         calls.append({"id": s["id"] or f"call_{len(calls)}", "name": s["name"], "args": args})
+    if over or finish:
+        brainstream.ENDS.add(brainstream.habit(b))
+    else:                                                      # the line just ended: half an answer is none (2.5.0)
+        if brainstream.habit(b) not in brainstream.ENDS:
+            NO_STREAM.add(_brain_key(b))                       # or a server that never says when it is done: from now on it is asked for whole answers
+        raise standby.CutOff(brainstream.CUT)
     return text, usage, finish, calls
 
 
@@ -653,18 +720,20 @@ def _brain_stream(b, messages, max_tokens, timeout, reason, tools, live):
     """brain_call, with the words handed to `live` as they arrive. -> the four, or None when this brain's server
     would not stream (the caller then asks the ordinary way; nothing has been shown)."""
     key = _brain_key(b)
-    for _ in range(2):
+    for _ in range(4):
         req = build_request(b, messages, max_tokens, tools=tools, stream=True)
         try:
             with languard.open_model(req, float(timeout or b.get("timeout", 240)),
                                      reason=reason or f"brain {b.get('label', b['model'])}: chat") as r:
                 if "event-stream" not in str(r.headers.get("Content-Type") or "").lower():
-                    return read_reply(b, json.load(r))            # it answered whole anyway
+                    return read_reply(b, _sent_whole(b, r.read()))            # it answered whole anyway
                 return _read_stream(b, r, live)
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace")[:400]
             if e.code in (400, 404, 422, 501) and "stream_options" in detail and key not in NO_USAGE_OPTION:
                 NO_USAGE_OPTION.add(key)                           # an older server: once more without the option
+                continue
+            if brainstream.learn(b, e.code, detail):               # it wants a setting under another name
                 continue
             if e.code in (400, 404, 405, 422, 501):
                 NO_STREAM.add(key)
@@ -674,6 +743,33 @@ def _brain_stream(b, messages, max_tokens, timeout, reason, tools, live):
 
 
 def brain_call(b, messages, max_tokens, timeout=None, reason=None, tools=None, want_calls=False, live=None):
+    """One answer from this brain, or from another one at home when this one can't be reached or the month's money for paid ones is used up (standby.py)."""
+    need = standby.needs(messages)
+    now, _, why = standby.ready(b, **need)
+    if why:
+        raise RuntimeError(why)
+    for _ in range(4):
+        said, own = messages, tools
+        if now is not b and now.get("api") != "anthropic" and b.get("api") == "anthropic":
+            said, own = standby.words_for_all(messages), standby.as_openai(tools)
+        try:
+            got = _brain_call(now, said, max_tokens, timeout, reason, own, want_calls, live)
+        except NoKey:
+            raise
+        except RuntimeError as e:
+            other = standby.failed(now, e.__context__ or e, **need)
+            if other is None:
+                raise
+            now = other[1]
+            continue
+        if standby.is_paid(now):
+            money.add(now, money.counted(got[1], need["letters"], got[0] or (json.dumps(got[3]) if len(got) > 3 and got[3] else "")))
+        standby.fine(now)
+        return got
+    raise RuntimeError(f"cannot reach brain at {b['base_url']}, nor another one")
+
+
+def _brain_call(b, messages, max_tokens, timeout=None, reason=None, tools=None, want_calls=False, live=None):
     if live is not None and not live.dead and b.get("stream") is not False and _brain_key(b) not in NO_STREAM:
         got = None
         try:
@@ -693,18 +789,26 @@ def brain_call(b, messages, max_tokens, timeout=None, reason=None, tools=None, w
             if calls:
                 live.tool()
             return (text, usage, finish, calls) if want_calls else (text, usage, finish)
-    req = build_request(b, messages, max_tokens, tools=tools)
-    try:
-        with languard.open_model(req, float(timeout or b.get("timeout", 240)),
-                                 reason=reason or f"brain {b.get('label', b['model'])}: chat") as r:
-            data = json.load(r)
-    except languard.NotLocal as e:
-        raise RuntimeError(f"blocked: {e}")
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", "replace")[:400]
-        raise RuntimeError(f"brain returned HTTP {e.code}: {detail}")
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"cannot reach brain at {b['base_url']}: {e.reason}")
+    for _ in range(3):
+        req = build_request(b, messages, max_tokens, tools=tools)
+        try:
+            with languard.open_model(req, float(timeout or b.get("timeout", 240)),
+                                     reason=reason or f"brain {b.get('label', b['model'])}: chat") as r:
+                data = _sent_whole(b, r.read())
+            break
+        except languard.NotLocal as e:
+            raise RuntimeError(f"blocked: {e}")
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "replace")[:400]
+            if brainstream.learn(b, e.code, detail):
+                continue
+            raise RuntimeError(f"brain returned HTTP {e.code}: {detail}")
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"cannot reach brain at {b['base_url']}: {e.reason}")
+        except standby.NoAnswer as e:
+            raise RuntimeError(f"{standby.label(b)} can't answer: {e}")
+        except standby.HUNG_UP as e:          # it took the question and hung up
+            raise RuntimeError(f"the brain at {b['base_url']} hung up without an answer ({e.__class__.__name__})")
     text, usage, finish, calls = read_reply(b, data)
     text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
     return (text, usage, finish, calls) if want_calls else (text, usage, finish)
@@ -798,6 +902,12 @@ def _result(cfg, person, mode, brain, where, text, used, ids, seconds, **kw):
            "retried": False, "finish_reason": None, "usage": {}, "person": person, "tag": None, "action": None,
            "receipt": None, "raw": None, "sources": []}
     out.update(kw)
+    by = (getattr(standby.TURN, "news", None) or {}).get("by")
+    if by:
+        out["answered_by"] = by
+    said = standby.note(person)                            # another brain answered than the one he is on: that is said once
+    if said:
+        out["answer"], out["stood_in"] = f"{out['answer']} {said}".strip(), said
     return out
 
 
@@ -897,12 +1007,14 @@ def ask(cfg, person, question, facts=None):
 
 
 def _ask(cfg, person, question, facts=None):
+    late = None
     if tools_mod is not None:                       # "yes" / "no" to an action that was waiting for sir
         ans = tools_mod.answer_pending(cfg, person, question)
         if ans is not None:
             return confirm_result(cfg, person, question, ans)
+        late = tools_mod.settled(person, question)
         tools_mod.forget_pending(person)            # sir moved on: a later "yes" is to something else, never to that
-        if tools_mod.YES_RE.search(question) and len(question) < 40:
+        if not late and tools_mod.YES_RE.search(question) and len(question) < 40:
             # a "yes" with nothing waiting: the brain asked in its own words instead of calling the tool. Take sir's
             # request again and let the tool's own check ask (it shows the exact action; his next yes does it).
             with HISTORY_LOCK:
@@ -915,6 +1027,9 @@ def _ask(cfg, person, question, facts=None):
     mode = state["brain"]                     # the shelf name of the brain in use right now
     brain = cfg["brains"][mode]
     where = "this machine" if (urllib.parse.urlsplit(brain["base_url"]).hostname or "") in ("127.0.0.1", "localhost", "::1") else "a server on sir's network"
+    if late:                                         # a yes or no to a question that somebody else has answered meanwhile
+        _remember_turn(person, question, late, [])
+        return _result(cfg, person, mode, brain, where, late, [], [], 0, tag="TOOLS: child_answer")
     if kept is not None:
         _remember_turn(person, question, kept["say"], [])
         return _result(cfg, person, mode, brain, where, kept["say"], [], [], 0, tag="TOOLS: memory_save", receipt=kept,
@@ -1161,7 +1276,7 @@ LOOKUP_RE = re.compile(r"^\s*(who|what|when|where|why|how|which|is|are|was|were|
 
 
 def web_enabled(cfg):
-    if tools_mod is not None and "web" in (tools_mod.limits(cfg).get("deny_groups") or []):
+    if tools_mod is not None and tools_mod.switched_off(cfg, "web"):
         return False                          # family limits: a parent switched the web off for this child
     return (cfg.get("web") or {}).get("enabled", True) is not False
 
@@ -1466,7 +1581,7 @@ def report_only(brain, messages, text, facts):
 TAG_INTENT = {
     "NEW_THREAD": re.compile(r"\b(start(?:ing)? (?:over|again|fresh|afresh)|fresh|forget|clear|reset|new (?:topic|thread|conversation)|slate|wipe the slate|from scratch|begin again)\b", re.I),
     "FOCUS": re.compile(r"\b(show|open|pull up|bring up|take me|go to|find|display|focus|look at|navigate)\b", re.I),
-    "MODE": re.compile(r"\b(local(?:ly)?|here|this (?:machine|computer|mac|box)|network|servers?|remote|gpu-box)\b", re.I),
+    "MODE": re.compile(r"\b(local(?:ly)?|here|this (?:machine|computer|mac|box)|network|servers?|remote)\b", re.I),
 }
 
 
@@ -1640,7 +1755,18 @@ def clean_person(p):
     return p or "guest"
 
 
+def forget_the_last_one():
+    """A connection stays open for several requests (2.5.1), and they share a thread. What the last one left in its own notes (who asked, from where, which brain stepped in) is not for the next: behind a proxy that may be somebody else's."""
+    for notes in (TURN, standby.TURN, languard._CTX, languard._PIN, getattr(tools_mod, "CURRENT", None)):
+        if notes is not None:
+            vars(notes).clear()
+
+
 class Handler(webguard.Guard, SimpleHTTPRequestHandler):
+    # 2.5.1: a connection stays open for the next request. Without the second line every answer in two pieces (its head and its body) would wait for the browser's receipt, 40 ms each, and at home it would be slower than before.
+    protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
+    _stays, _keeps, _code, _told, _voice_header_sent = False, True, 0, frozenset(), False      # for an answer to something that isn't even a request
 
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=VIEWER, **kw)
@@ -1692,14 +1818,31 @@ class Handler(webguard.Guard, SimpleHTTPRequestHandler):
     def send_header(self, k, v):
         if k.lower() == "content-security-policy":
             self._own_csp = True                  # a route with its own policy (a sandboxed built app) keeps just that one
+        self._told.add(k.lower())
         super().send_header(k, v)
 
     def send_response(self, *a, **kw):
-        self._own_csp = False                     # (keep-alive reuses this handler: forget the last response's policy)
+        self._own_csp, self._told = False, set()       # (keep-alive reuses this handler: forget the last response's policy)
+        if getattr(self, "headers", None) is not None and getattr(self, "_answered", None) is self.headers:
+            self.close_connection = True              # a second answer to one request (something broke in the middle of the first): nothing after it can be understood
+        self._answered = getattr(self, "headers", None)
+        self._code = int(a[0] if a else kw["code"])
         super().send_response(*a, **kw)
 
+    def parse_request(self):
+        ok = super().parse_request()
+        if ok:
+            forget_the_last_one()
+            self._voice_header_sent, self._name_csp, self._stays, self._keeps, self._mode = False, None, False, True, ""
+        return ok
+
     def end_headers(self):
-        self.send_header("Cache-Control", "no-cache")
+        """Every answer says how long it is, or that the connection ends with it: otherwise the browser would wait for the rest, or take the next answer for it."""
+        told = self._told
+        clear = "connection" in told or self._code in (204, 304) or "content-length" in told or "transfer-encoding" in told
+        if not clear or "connection" not in told and (self.command == "HEAD" or self.body_length() > 0 and getattr(self, "_took", None) is not self.headers):
+            self.send_header("Connection", "close")
+        self.send_header("Cache-Control", "private, max-age=31536000, immutable" if self._stays else "no-cache")
         if not getattr(self, "_own_csp", False):
             self.send_header("Content-Security-Policy", getattr(self, "_name_csp", None) or CSP)
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -1966,19 +2109,24 @@ class Handler(webguard.Guard, SimpleHTTPRequestHandler):
                     ("/calls_number", "calls"), ("/calls_callme", "calls"), ("/calls_ringme", "calls"), ("/calls_briefcall", "calls"),
                     ("/calls_urgent", "calls"), ("/calls_mynumber", "calls"))
 
+    ROUTE_ASKS = (("/teardown", "take a website apart"), ("/mission_start", "start a mission"), ("/hands_request", "take over a screen"), ("/calls_prepare", "make a call"),
+                  ("/calls_number", "make a call"))
+
     def guard_limits(self, method):
         if tools_mod is None:
             return True
         lim = tools_mod.limits(self.server.cfg)
         path = urllib.parse.urlsplit(self.path).path
         group = next((g for p, g in self.ROUTE_GROUPS if path.startswith(p)), None) if lim else None
-        off = group and (method == "POST" or path.startswith("/oauth/")) and (
-            "spend" in (lim.get("deny_risks") or []) if group == "calls" else group in (lim.get("deny_groups") or []))
+        why = None
+        if group and (method == "POST" or path.startswith("/oauth/")):
+            want = next((w for p, w in self.ROUTE_ASKS if path == p), None)      # only what somebody asked for in so many words is put to a grown-up
+            why = tools_mod.switched_off(self.server.cfg, "spend" if group == "calls" else group, what=want)
         if lim and path == "/reflex/toggle" and "reflex_toggle" in (lim.get("deny_tools") or []):
-            off = True
-        if off:
-            self.send_json(403, {"error": "That isn't switched on for you."})
-        return not off
+            why = "That isn't switched on for you."
+        if why:
+            self.send_json(403, {"error": why})
+        return not why
 
     def do_GET(self):
         self._voice_header_sent = False
@@ -2010,6 +2158,8 @@ class Handler(webguard.Guard, SimpleHTTPRequestHandler):
             return self.send_json(200, integrations(cfg))
         if parts.path == "/api/setup":
             return self.send_json(200, setup_status(cfg))
+        if parts.path == "/api/setup/missing":
+            return self.send_json(200, {"missing": len({i["tool"] for i in setup_status(cfg)["checklist"] if i["state"] == "missing"})})
         if self.bay_route("GET"):
             return
         if parts.path == "/api/people":
@@ -2062,39 +2212,75 @@ class Handler(webguard.Guard, SimpleHTTPRequestHandler):
             return self.send_json(200, dict(bay.status(), mode=self._mode, voice=VOICE_MODE[self._mode], loaded=True, healthy=ok))
         if self.headers.get("Range") and self.send_range():
             return
-        if self.send_named():
+        if self.send_page():
             return
         return super().do_GET()
 
-    def send_named(self):
-        """The page in the name this household gave its assistant (name_link, 2.0.3). False: nothing to change."""
-        n = name_link.name(self.server.cfg)
-        if n == name_link.DEFAULT:
-            return False
+    def send_page(self):
+        """A file of the page: in the name this household gave its assistant (name_link, 2.0.3), packed for the way when the browser can unpack it, and with a mark,
+        so that a browser that has it already is only told so (2.5.0). False: nothing of the kind, the plain way serves it."""
         full = os.path.realpath(self.translate_path(self.path))
         if os.path.isdir(full):
             full = os.path.join(full, "index.html")
-        if not full.startswith(os.path.realpath(VIEWER) + os.sep) or not os.path.isfile(full) or not name_link.is_page(full):
+        if not full.startswith(os.path.realpath(VIEWER) + os.sep) or not os.path.isfile(full):
             return False
-        key = (full, n, os.stat(full).st_mtime_ns)
-        body = NAMED.get(key)
+        n = name_link.name(self.server.cfg)
+        ours = n != name_link.DEFAULT and name_link.is_page(full)
+        there = os.stat(full)
+        text = full.endswith(PACKED)
+        if not ours and not (text and there.st_size <= PACK_MOST):
+            return False
+        if full.endswith(".html"):                             # the page itself: always asked about, and it names its scripts with their marks
+            body = pagekeep.page(full, VIEWER, page_salt(n), lambda t: name_link.page(t, n) if ours else t).encode("utf-8")
+            return self.send_kept((full, hashlib.sha256(body).hexdigest()), lambda: body, self.guess_type(full), {"X-Assistant-Name": urllib.parse.quote(n)} if ours else {})
+        inside = pagekeep.content(full)
+        asked = re.search(r"[?&]v=([0-9a-f]{16})(?:&|$)", self.path)
+        self._stays = bool(asked) and not full.endswith("graph-data.js") and pagekeep.mark_of(inside, page_salt(n)) == asked.group(1)
+        key = (full, n if ours else "", inside)                # by what is in it: an update that leaves it alone doesn't send it again
+        def make():
+            with open(full, "rb") as f:
+                body = f.read()
+            if hashlib.sha256(body).hexdigest() != inside:     # replaced at this very moment: as it is now, but nobody keeps it
+                self._stays = self._keeps = False
+            return name_link.page(body.decode("utf-8"), n).encode("utf-8") if ours else body
+        return self.send_kept(key, make, self.guess_type(full), {"X-Assistant-Name": urllib.parse.quote(n)} if ours else {})      # (so that preflight can tell this from a changed file)
+
+    def send_kept(self, key, make, ctype, headers=None):
+        """key: what the text depends on, make(): the text in bytes, asked for only when it isn't at hand."""
+        page = ctype.startswith("text/html")      # goes unpacked: the family's front door puts its own script into it on the way
+        pack = not page and "gzip" in str(self.headers.get("Accept-Encoding") or "").lower()
+        h = hashlib.sha256(repr((key, NAMING)).encode()).hexdigest()
+        mark = '"' + h[:20] + ("z" if pack else "") + '"'
+        # The same mark once more, dressed as a date, for a browser or proxy that only believes dates. It is compared as it is, never as a time.
+        when = self.date_time_string(1_000_000_000 + int(h[20:27], 16))
+        asked = self.headers.get("If-None-Match")
+        same = mark in [x.strip().removeprefix("W/") for x in asked.split(",")] if asked else self.headers.get("If-Modified-Since") == when      # (a proxy on the way may call it weak)
+        body = b"" if same and not page else PAGES.get((key, pack))
         if body is None:
-            with open(full, encoding="utf-8") as f:
-                body = name_link.page(f.read(), n).encode("utf-8")
-            if len(NAMED) > 300:
-                NAMED.clear()
-            NAMED[key] = body
-        self._name_csp = CSP.replace("script-src 'self' ", "script-src 'self' " + script_hashes(body) + " ", 1) if full.endswith(".html") else None
-        self.send_response(200)
-        self.send_header("Content-Type", self.guess_type(full))
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("X-Assistant-Name", urllib.parse.quote(n))      # so that preflight can tell this from a changed file
+            body = make()
+            if pack:
+                body = gzip.compress(body, 6, mtime=0)
+            if self._keeps:
+                PAGES.put((key, pack), body)
+        self._name_csp = CSP.replace("script-src 'self' ", "script-src 'self' " + script_hashes(body) + " ", 1) if page else None
+        self.send_response(304 if same else 200)
+        self.send_header("ETag", mark)
+        self.send_header("Last-Modified", when)
+        self.send_header("Vary", "Accept-Encoding")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        if not same:
+            self.send_header("Content-Type", ctype)
+            if pack:
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self._name_csp = None
-        try:
-            self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        if not same and self.command != "HEAD":
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
         return True
 
     SIMPLE_TYPES = ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data")
@@ -2289,6 +2475,7 @@ def relay_status():
 
 
 def boot_modules(cfg, only=None):
+    standby.boot(cfg)
     for name, m in LOADED_TOOL_MODULES.items():   # the tool modules start here (Telegram polling, call watchers, ...)
         if only is not None and name not in only:
             continue

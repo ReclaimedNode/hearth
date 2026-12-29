@@ -1,0 +1,34 @@
+#name Electronics Case
+#say A case for a small circuit board. It stands on four posts for M two point five screws, the lid drops in with three tenths of a millimetre of room, and air comes in at the side.
+#try taller inside | a bigger opening for the plug | more vents
+#code
+units("mm")
+bw = 85         # Board, width
+bd = 56         # Board, depth
+inside = 24     # Height inside
+wall = 2.4      # Wall
+plug = 12       # Opening for the plug, width
+fit = 0.3       # Room round the lid
+
+_post = 5       # the board lies this high
+_r = 4
+_w = bw + 2 * (wall + 1)
+_d = bd + 2 * (wall + 1)
+_h = inside + wall
+_holes = [(sx * (bw / 2 - 3.5), sy * (bd / 2 - 3.5), 0) for sx in [-1, 1] for sy in [-1, 1]]
+_vents = [box(2, 12, 9, at=(x * 5, -_d / 2, wall + _post + 9)) for x in range(-5, 6)]
+_open = box(plug, 12, 8, at=(-_w / 4, _d / 2, 0), z0=wall + _post + 1) | bevel(all, 1, segs=2)
+
+tray = extrude2d(rect2d(_w, _d, r=_r), 0, _h) | bevel(bottom_rim, 1, segs=2)
+  | cut(extrude2d(rect2d(_w - 2 * wall, _d - 2 * wall, r=max(0.6, _r - wall)), wall, _h + 1))
+  | add([cyl(3.2, _post + 0.5, segs=32, at=p, z0=wall - 0.5) for p in _holes])
+  | cut([cyl(1.1, _post + 2, segs=24, at=p, z0=wall + 0.6) for p in _holes])
+  | cut(_vents) | cut(_open)
+  | mat("tray", color=(0.22, 0.27, 0.33), roughness=0.6)
+
+_in = wall + fit
+_lip = extrude2d(rect2d(_w - 2 * _in, _d - 2 * _in, r=max(0.6, _r - _in)), _h - 4, _h + 1) | cut(box(_w - 2 * _in - 4, _d - 2 * _in - 4, 5, z0=_h - 5))
+lid = extrude2d(rect2d(_w, _d, r=_r), _h, _h + 2.4) | bevel(top_rim, 0.8, segs=2) | add(_lip)
+  | cut([box(2, 26, 12, at=(x * 6, 0, _h)) | bevel(vertical, 0.9, segs=3) for x in range(-4, 5)])
+  | mat("lid", color=(0.20, 0.66, 0.55), roughness=0.55)
+#end

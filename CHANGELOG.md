@@ -11,6 +11,150 @@ Newest first. Up to 2.2 these notes call the assistant Jarvis, the name this pro
 
 ---
 
+## 2.5.1 — 2026-12-29
+
+Faster pages, and fewer lost things. Your setup keeps working as it is. 2.5.0 was not published by itself: if you come from 2.4.7, everything under 2.5.0 is new to you as well.
+
+- **Opening Hearth again takes 0.3 seconds, also from far away.** The browser keeps the page's scripts and no longer asks about each of its hundred files at every visit. Each script has an address that says what is in it, so
+  after an update the page names new addresses, for the files that changed and for nothing else. The page itself is asked about every time, and your notes are never kept. `pagekeep.py`.
+- **A connection stays open for the next request** in a hub without a family, too. From far away the first visit is a third shorter.
+- **Against 2.4.7**, both on one machine, a simulated line of 20 megabits, the middle one of five tries, from the click until the galaxy is there. *At home (5 ms)*: first visit 3.1 to 0.6 s, later ones 0.5 to 0.3 s. *40 ms away*:
+  3.9 to 1.0 s, and 1.3 to 0.3 s. First visit 7.0 to 1.1 MB, later ones 880 to 33 KB; an open page 146 to 19 KB a minute.
+- Measured on a line of 20 megabits with stand-ins, from the click until the galaxy is there, the middle one of seven tries. *Without a family, 40 ms away*: first visit 1.52 to 1.04 s, second 1.31 to 0.27 s. *At home (5 ms)*: first
+  0.68 to 0.64 s, second 0.38 to 0.25 s. *With a family*: the first visit as before; the second at home 0.37 to 0.26 s, 40 ms away 0.78 to 0.30 s.
+- **Closing the Workshop while it builds doesn't lose sight of it.** A card in the corner says how far it is and when it is ready, as in the Lab. "Do it in the background" works there too.
+- **A restart of the hub no longer costs a whole Workshop build.** Each part is saved as soon as it is written. Open the build again and say "carry on".
+- A long brain name ends in dots on the page and stands whole in its tooltip.
+- **The apps can see what a hub can make**: `features.makers` in `/api/v1/hello` names simulations, parts, films and the Workshop, for each person. Apps that don't know it go on as before.
+- **A child's question to the grown-ups waits as long everywhere.** The buttons in the apps count for the whole quarter of an hour, not only for five minutes, and also when something else was said meanwhile. Whoever
+  answers second hears who was first: "Robin already said yes to Quinn." Before, that yes went to the brain as ordinary talk. The other grown-ups see the answer under the question, and no phone rings for it.
+- **"Your film is ready."** A simulation, a part, a film or a build that was asked for and whose page is closed says so in the conversation and on the phone, with a link, or says why it didn't come off. One message each, none
+  while a page shows it. `ready_link.py`.
+- **A part can be saved from inside an app.** In a window of its own a file for the printer comes from an ordinary address (`/bench/file/<id>.3mf`, also STL, STEP, OBJ and GLB), so an app that can't save what a page made itself can
+  save it too. The newest of each kind is kept with the part and goes when the part is deleted. A film can be fetched the same way (`/film/play/<id>?dl=1`).
+- **A film has a page of its own**, light enough for a phone: how far it is, then the film, with Save. `/film-open.html?id=…`
+- **Simulations and parts on a phone**: nothing lies over the picture any more, a phone on its side has its panels at the edges, and long units are no longer cut off. The family's name plate stays away from these pages.
+- **A finished film can be saved right from its message in the app.** For apps: a message may have `downloads` (name, address, size); the address works only for the person whose message it is (`GET /api/v1/files/<id>`, `features.downloads`).
+- For apps: a question's `action.until` says when it runs out; `features.ready` in `/api/v1/hello`.
+- New self-test **BB**.
+
+## 2.5.0 — 2026-12-28
+
+New: the Lab. Your setup keeps working as it is. The 3D kit is bundled again once during the upgrade (about a minute, it needs the internet).
+
+**Lighter and faster**
+
+- **The page is a seventh of its size**: 1.0 MB instead of 7.2 MB the first time. Scripts travel packed, a drawing library of 2.3 MB that nobody used stays at home, and the picture in the corner is no
+  longer 1.4 MB. On a line of 20 megabits the galaxy was there after 2 seconds instead of 4. Its files are asked for all at once.
+- **The second time it is a ninth**: 110 KB instead of 1 MB. A browser asks whether something has changed and mostly hears "no". That never worked for the pages in a household's own name.
+- **An open page asks for less**: 18 KB a minute instead of 153.
+- Simulations and parts think only when a quick answer wasn't good enough (below): on our large model half of the parts were there within 30 seconds.
+
+**When a brain is off, or costs too much**
+
+- **Another brain steps in.** When a brain at home can't be reached, the next one at home that did well in its check answers, and says so once: "The big one isn't answering, sir, so the Mac is standing
+  in." It takes three seconds at most to notice, and the first one is back by itself. A paid brain never steps in. A child's Hearth stays with its one brain unless a master allows another for everyone:
+  Settings, Brains, edit. `"standby": false` in config.json switches it off, a brain's name there puts that one first. `standby.py`.
+- **What paid brains may cost in a month**, for the household and for each person: Settings, Brains. It counts what was spent, and when a limit is reached a brain at home answers instead, or Hearth
+  says why not. It is counted from list prices, so set a limit at the paid service too. A hub for one person: `"money": {"month": 20}`. `money.py`.
+- **Is it still the model that was checked?** When a server at home has another model under the same name, or holds fewer tokens than Hearth thinks, Settings and the health page say so. LiteLLM doesn't
+  tell this about the servers behind it.
+- **Screen takeover gets to know its model.** A model it hasn't met is shown a drawn screen once, in up to four sizes: that takes a minute or two and tells Hearth how the model counts (dots or thousandths),
+  which size of picture suits it, and whether the close-up helps. Nobody has to know about `coords` any more, and what stands in config.json still counts (`coords`, `width`, `grid`, `closeup`).
+  A place that is written in two pieces is read now, and a model that only describes a button is asked once more where it is. So newer screen models can be used (`deploy/MODELS.md`).
+
+**New things to do**
+
+- **"Simulate a double pendulum."** The brain writes a small simulation by the real equations, and it runs on a stage over the desk with sliders, switches and live numbers. One sees
+  which part it is writing. Also "show me what happens when two galaxies collide".
+- **Talk to it.** "More mass" moves a control, "why does it do that?" is answered from what is on the screen, "add a second star" changes the simulation, and "undo that" takes the
+  change back. "Pause it", "center it" and "set the gravity to 5" happen at once, without a brain. The right mouse button slides the picture.
+- **It repairs itself.** A simulation with a mistake goes back to the brain with the error, twice at most. A change that breaks it is taken back.
+- **It looks twice.** A brain at home that can see gets two pictures of its new simulation and improves it once, while the first version goes on running. It takes about as long as
+  writing it did. What you moved stays moved, and "undo that" brings the first one back. `"workshop": {"lab_look": false}` switches it off. A paid brain is never asked for it.
+- **Fifteen worked examples** in `workshop/lab-examples/`: a black hole, a tornado, colliding galaxies, an engine, a pond, the northern lights, lightning, a snow crystal, a storm at sea, a heart, a cell, a reaction, the solar system, a rocket and a circuit. The two nearest to a request go along with it. The room has
+  proper light with reflections, a sky, ground, noise and heat colours of its own. A brain with less than 48,000 tokens of context gets one short example instead.
+- **The room looks after the light.** When a good part of a 3D picture is burnt out to white, light and glow are taken back until there is something to see; a picture that is nearly black gets more.
+- While a brain at home works, the Lab says that it runs on your own computer and takes longer.
+- **Choose who writes them.** On the page with your simulations is a box with every brain you may use, the paid ones marked. Each person has their own choice, and each simulation says who wrote it.
+- **A shelf of its own.** "Show me my simulations", "pull up the pendulum simulation". Each person has their own, and nothing is asked again to open one.
+- **What the brain wrote runs in a sealed room**: a frame without an origin and without a network. It can't reach the page, your notes, your network or the internet.
+- It uses the Workshop's brain, its 3D kit and its switch: somebody without the Workshop has no Lab.
+- The idea of simulations in a sealed window with controls drawn by the page comes from Zubair Trabzada's public prompt pack; the code and the instructions are this project's own. So does the idea of the Bench.
+- **The Camera: "show me a cinematic black hole"**, or "make it cinematic" while a simulation runs. The brain writes the shot, InvokeAI makes the still, and ComfyUI with MiniMax-H3 lets exactly that
+  still move for ten seconds. A card in the corner says how far it is while one goes on with other things. Both programs are your own, on your home network: Settings, Connections has a
+  place for **Pictures** and one for **Video**. An address is enough, Hearth finds out what kind of program it is; other models, other programs and your own ComfyUI workflows work too. Without them there
+  is no Camera. `film_link.py`, `film_makers.py`.
+- **Who may hand over a computer**: without `"hands": {"people": [...]}` only somebody called Sam could, a name from the examples. Now it is everyone the Hearth is for; a child still needs a grown-up to
+  switch it on. The same for moving Hearth to another computer.
+- **Screen takeover looks twice, where that helps.** Before a click on a large screen it can take a close-up of the place, as sharp as the screen really is, and point once more. It needs the new Jarvis Hands on
+  the computer (download it again under Tools); an older one, and the Mac app, work as before. `"hands": {"closeup": true}` or `false` decides it by hand.
+- **Claude in the shipped settings is Opus 5.6.** Yours is never changed by an update: Settings, Brains, edit.
+- **Standing orders for the takeover**: "when you take over, always use Safari". Each person has their own, ten at most; "what are my standing orders?" reads them out.
+- **The last click on Send, Post or Publish is yours too**, as it was with buying and deleting.
+- **Claude at the wheel, if you want**: "take over with Claude and ...". Off until config.json names a Claude brain: `"hands": {"claude": "claude"}`. The question before it begins says that pictures of the
+  screen go to Anthropic and what it may cost (`claude_dollars`, 1.00 a task; `claude_steps`, 60). Tested with a stand-in, not yet with the real one. `hands_claude.py`.
+- **"Check this brain": what may you expect of your model?** It gets short tasks of every kind, and the results are run and measured: speed, talking and the house (does it call the right tool with the right
+  values?), long texts, pictures, three simulations that have to run and move, three parts that have to have the size that was asked for. For each job it says good, works with limits, or not
+  recommended. Tick only what you want to know. Failed attempts are kept with their code and error ("What went wrong"). The picture and video programs have a check of their own: a
+  brain that sees says whether the pictures show what was asked for, and the film is played and measured. Hearth says so before a job that this brain did badly at. `exam_link.py`.
+- **Local or cloud.** Every list of brains says it, and one can say it: "switch to the local DeepSeek", "use the paid one". Just "DeepSeek" is the one at home. Hearth goes by the address; for a router at home
+  (LiteLLM) that passes on to a paid service, a master sets it: Settings, Brains, edit. Then it counts as paid everywhere: for the limits, for work that has to stay at home, and for "the best one".
+- **Temperature and thinking effort (where it begins) belong to a brain now**, for making things: Settings, Brains, edit. What suits one model spoils another. Empty: as in `config.json`, then Hearth's own (0.6 and `low`).
+- **Which brain does which job.** Settings, Brains: simulations, parts and pictures can each have a brain of their own for the whole household, with one button for "the best one for each". A brain
+  has to reach "works, with limits" in its check first; one that did worse or was never checked is refused, until one says "use it anyway". On the server nobody asks: `sudo ./deploy/setup.sh family --brain-for lab=big`, or `"workshop": {"lab_brain": "big"}` in config.json.
+- **It goes on in the background.** Close a simulation or a part while it is being made, or say "put it in the background": it becomes a small card in the corner, one does something else, and Jarvis says when
+  it is ready ("open it"). The card is there again after the page was loaded anew. Films work like that from the start.
+- **The children's switches.** Settings > People has one line per feature for each child, with three levels: Allow, Ask a grown-up, Off. With "Ask", the child's assistant puts it
+  to the grown-ups (Yes and No in the apps, a word to their own assistant, or the Settings page). A yes holds for an hour, for messages, money and locks ten minutes, and the
+  child then says it again. Nothing changes until you change a switch: what a child could do before stays as it was. `kid_limits.py`, `kid_link.py`.
+- **Screen takeover works longer at a stretch**: 400 steps and 25 minutes instead of 25 steps and 5 minutes (`hands.max_steps`, `hands.max_seconds`; a config that names them keeps
+  its own). It lets go by itself when it does the same thing twelve times in a row, and one failed answer from the model is asked for again. Hearth for Mac still ends a takeover
+  after 15 minutes. The Python helper needs its new version for more than 15.
+- **The Bench: "design me a box with a lid that fits."** A real solid appears in separate pieces, with real room between them. "Pull it apart" shows how it fits together, "make the walls three
+  millimetres" or a number in a field changes it, and "save it for printing" gives a 3MF with every piece laid flat side by side (also STL, STEP, OBJ and GLB). The page checks that no two pieces share
+  space; when they do, or when the script has a mistake, it goes back to the brain, four times at most. A rounded edge that can't be is simply left out.
+  Nine worked examples in `workshop/bench-examples/`. `bench_link.py`.
+- **Quick first, thinking only when it is needed**, for simulations and parts alike. The brain writes without thinking, corrects what doesn't run, then judges its own work and corrects that too. Only when that wasn't enough does
+  it think, lightly first and harder the second time, ten minutes at most; what is there can be used meanwhile. **"Think harder"**, said or as a button, asks for it at any time. It goes by what the settings of a
+  brain say it can do, never by its name: servers that know `reasoning_effort`, templates with a switch of their own, models that count from 1 to 100, Claude, and the ones that always or never think.
+  `"workshop": {"think": false}` switches it off; `"think_effort"` and `"think_minutes"` say how hard and how long. New self-test AX with model servers of each kind.
+- The solids are made by Sculta, an open source modelling engine, in your own browser. `--with-sculta` puts it into `/opt/hearth-sculta` once (GPL-3.0-or-later, somebody else's program in its own
+  folder, not part of Hearth, used unchanged). Without it "design me ..." goes to the Workshop as before.
+- New self-tests **AS**, **AT**, **AU**, **AV** and `test_panels_lab.py`.
+
+**Put right after a code audit** (self-test **AZ** has a check for each)
+
+- **The sealed rooms had a way out.** What a model wrote could send small packets by WebRTC, which the rules for a page don't cover. In the Lab's room and on the Workshop's stage now only the scripts run that stand
+  in the page itself, so nothing can open a second page with fresh tools. Rebuilt pages and built apps have a guard in front. An app that is opened in a window of its own can still send that window
+  to another address, as any page can. `sealed.py`.
+- **The last press is yours with other keys too**: Ctrl+Enter, Cmd+Enter, a shortcut that sends, a typed text that ends with Enter.
+- **Half an answer no longer counts as a whole one.** When the line breaks, it is asked once more, and then another brain steps in. That also happens when a server hangs up, or sends a web page.
+- **Money**: a paid service that doesn't report its tokens is counted by the length of the answer. Limits are kept over a restart, and what was spent is known again when a copy lost its note. "$1,000" is a thousand
+  dollars, not one. A paid brain that is off is mentioned once in each outage.
+- **A child's Hearth never gets the key of a paid brain** that is known only by its address.
+- **"Switch to Qwen" means a Qwen.** Fixed nicknames pointed at whatever stood in a certain place. Now a brain is found by its name, its label or its model, and if there is none, Hearth says so. Nicknames in your own
+  `brain_aliases` stay as they are and come first.
+- **Services that want `max_completion_tokens`, or no temperature, work**: what a server refuses is learned from its answer, not from its name.
+- **"Check this brain" always ends**, also when a server talks nonsense or the disk is full.
+- **A screen model that hits too little** is examined once a week, not before every takeover, and one hears that it will often miss.
+- **Reflexes ask all questions of one check in one request.** With the model now suggested, Gemma 4 E2B, that gets 65 of 66 test questions right instead of 58, and is quicker. `"ask": "apart"` in the `reflex` block brings the
+  old way back; some models do better with it. A server that can't do the new way is asked the old way by itself. **A reflex server that doesn't say how sure it is (logprobs) no longer counts as fully sure: its answers are left out.** Hearth waits 0.55 seconds for
+  them now, not 0.4: with many notes and a busy server they came too late. If your `config.json` has `"deadline_ms": 400` under `reflex`, take that line out; an update doesn't change it.
+- **The Workshop builds what was asked for.** The photographer's studio it uses for things was sometimes taken for the thing itself: "a windmill on a hill" became a "Studio Mirror Camera". Hills, windmills, barns and woods get a sky now, too.
+- "Think harder" and repairs work again after a stop. The film of a face is loaded once, not at every visit. How long a film takes is said from the last one made here.
+
+**And after a second look** (self-test **BA**)
+
+- **A slow brain is waited for.** The page gave up on a change after four minutes while the hub went on. Now it follows the hub for as long as that takes, shows that it is still working, and shows the result, also after the
+  page was loaded anew. The same in the Lab, on the Bench, for films and for Workshop builds. When Hearth itself doesn't answer, or was restarted in the middle, it says so.
+- **A Workshop build whose line breaks goes on** after the parts that are whole: the same brain is asked once more, then another one at home. A web page is written again from the top. If nobody can finish it, Hearth says
+  that it isn't all there, and half a page is not kept.
+- **Tokens that were sent before** can have a price of their own for paid services other than Claude: Settings, Brains, edit, `4 / 20 / 0.4`. Without it they count in full, as before.
+- **The health page shows which brain is off**, since when, and which one answers instead.
+- **The setup papers fit every household**: made-up names and addresses, and no machine that only we have. Screen takeover no longer has a built-in address: `hands.url` has to be set (yours stays as it is).
+  Hearth Texts on a Mac has to be told where Hearth runs: `install-mac.sh --hub <address>`. `deploy/MODELS.md` says which defaults were made for one kind of model, and what changes them.
+
 ## 2.4.7 — 2026-12-27
 
 A family can say how big each of its models is. Your setup keeps working as it is.

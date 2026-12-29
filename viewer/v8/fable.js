@@ -13,6 +13,7 @@ import { mount } from "/v8/stage-host.js";
 import { openTeam } from "/v8/team.js";
 import * as said from "/v8/workshop-words.js";
 import { Shelf, el, LOOK as SHELF_LOOK } from "/v8/workshop-shelf.js";
+import { carry, inBackground, taken } from "/v8/tray.js";
 import { Picture, LOOK as PICTURE_LOOK } from "/v8/workshop-picture.js";
 
 let desk, graph;                                      // window.__jarvis and the galaxy, both there before start() runs
@@ -93,7 +94,7 @@ const progress = {
 const shelf = new Shelf((build) => openSaved(build));
 
 function open(job) {
-  close(true);
+  close(true); taken("fable", job.id);
   const flat = isFlat(job.kind), frame = el("div.frame"), root = el("div", { id: "j-fable" }, frame, el("button.wk-light.close", { type: "button", onclick: () => close() }, "Close"));
   const here = stage = { job, id: job.id, kind: job.kind, stage: job.stage, root, built: job.status === "live", lobby: job.status === "waiting", status: "", holo: false, get open() { return stage === here; } };
   document.body.append(root);
@@ -105,7 +106,7 @@ function open(job) {
   sent.orb = null;
   if (job.kind === "page") here.facts = pageFacts(root);
   here.host = job.kind === "team" ? openTeam(frame, job, { onEvent: (event, d) => { if (stage === here) TEAM[event]?.(d); } })
-    : mount(frame, job, { mute: muted, card: here.lobby, onEvent: (event, d) => { if (stage === here) hear(here, event, d || {}); } });
+    : mount(frame, job, { mute: muted, card: here.lobby, midway: job.midway, onEvent: (event, d) => { if (stage === here) hear(here, event, d || {}); } });
   if (!flat) {
     quietly(() => window.__holoStage?.mount(root));                   // the switch for the hands
     const card = here.lobby && benchCard();
@@ -118,9 +119,11 @@ function open(job) {
   return here;
 }
 
+/** Is the hub still building or changing what is on the stage? Closing it makes a card of it then (a "Cancel" is on the card). */
+const atWork = () => !!stage && stage.kind !== "team" && ["building", "editing"].includes(stage.host.last?.status);
 function close(silent = false) {
   if (!stage) return false;
-  const { root, host, picture } = stage;
+  const { root, host, picture, id, kind, job } = stage, on = !silent && atWork();
   progress.stop(); picture.close();
   quietly(() => window.__holoStage?.unmount()); quietly(() => host.close());
   stage = null;
@@ -128,6 +131,7 @@ function close(silent = false) {
   root.classList.remove("on");
   if (silent) root.remove(); else { setTimeout(() => root.remove(), 340); desk.status(""); }
   quietly(() => graph.resumeAnimation());
+  if (on) goesOn([{ id, kind, title: host.last.title || job.title, brief: job.brief }]);
   return true;
 }
 
@@ -186,6 +190,8 @@ const EVENTS = {
   touch(_, here) { here.picture.touched = true; },
   solid(_, here) { here.holo = false; if (here.kind === "plan") here.picture.renew(1200); },
   escape() { close(); },
+  lost() { desk.status("● waiting for Hearth…"); say("I can't reach Hearth just now, sir. It goes on here by itself as soon as I can."); },
+  found() { desk.status(""); say("There we are again, sir."); },
   // the server's own words arrive here too. told: this page has said it already, as the answer to a sentence
   ack(d, here) { here.picture.outdated(); if (!d.told) changing(d.text, !progress.job); },
   wait(d) { progress.job?.waiting.push(d.text); },
@@ -204,7 +210,7 @@ const EVENTS = {
   built(d, here) {
     progress.stop("build"); desk.status("");
     here.built = true;
-    if (here.kind === "page") { say(`The page is ready, sir, after ${Math.round(d.stats?.built || 0)} seconds. It works: scroll it.`); return; }
+    if (here.kind === "page") { say(d.message || `The page is ready, sir, after ${Math.round(d.stats?.built || 0)} seconds. It works: scroll it.`); return; }
     shelf.load(true).then(() => later(6000)).then(() => smallPicture(here));
   },
   edited(_, here) { progress.stop(); desk.status(""); if (here.picture.begun) here.picture.renew(1500); },
@@ -309,6 +315,14 @@ async function rebuildPage(q) {
   return say(["I'm rebuilding it, sir. It appears as I write it.", "I've seen it, sir. The copy is on its way."]);
 }
 
+/** Builds that were being made when this page was loaded anew: a card in the corner for each, which says when it is ready. */
+function goesOn(doing) {
+  for (const d of doing || []) if (stage?.id !== d.id) carry({ kind: "fable", seg: d.kind === "page" ? "page" : "world", name: d.kind === "page" ? "page" : "build", id: d.id, title: d.title || d.brief, open: async () => {
+    const now = await fetch(`/fable/${d.kind === "page" ? "page" : "world"}/${d.id}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})), midway = now.status !== "live";
+    open({ ...d, status: midway ? "building" : "live", midway });
+    if (midway) progress.start("build");
+  } });
+}
 async function openSaved(build) {
   shelf.hide();
   const { id, kind, stage: place, title } = build, here = open({ id, kind, stage: place, title, status: "live" });
@@ -401,7 +415,8 @@ const INSTANT = [
   ["psound", when(() => can("hasSound"), said.sound), (way) => { hands().sound(way === "on"); return say(way === "on" ? "You can hear it again, sir." : "It's silent, sir."); }],
   ["shelf-open", whichSaved, openSaved],
   ["shelf", said.askedShelf, async () => { const { length } = await shelf.load(true); shelf.show(); return say(length ? `${length} saved build${length === 1 ? "" : "s"}, sir.` : "Nothing is saved yet, sir."); }],
-  ["close", when(() => stage, said.close), () => { close(); return say("Back at the desk, sir."); }],
+  ["close", when(() => stage, said.close), () => { const on = atWork(); close(); return say(on ? "I'll finish it in the background, sir." : "Back at the desk, sir."); }],
+  ["later", when(atWork, (q) => inBackground(q)), () => { close(); return say("I'll finish it in the background, sir, and tell you when it is ready."); }],
   ["popout", when(() => stage && stage.kind !== "team", said.popOut), async () => {
     const { url } = await post("popout", { id: stage.id }, 15000), own = url && quietly(() => window.open(url, "_blank"), null);
     if (own) own.opener = null;
@@ -513,7 +528,7 @@ ${HIDDEN.map((id) => `body.fable-open #${id}`).join(", ")} { visibility: hidden;
 function start() {
   document.head.append(el("style", {}, LOOK + SHELF_LOOK + PICTURE_LOOK));
   (window.__jarvisRoutes ||= []).unshift(...[...INSTANT, ...STARTING, ["talk", aboutTheBuild, (_, q) => talk(q)]].map(route));
-  shelf.load(true);
+  shelf.load(true).then(() => goesOn(shelf.doing));
   setInterval(tellVoice, 60); setInterval(tellOrb, 200);
 
   // a picture may be dropped anywhere on the desk; pasting is for the bench and for what was built on it, since a paste elsewhere is for a text field

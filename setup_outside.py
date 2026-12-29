@@ -87,7 +87,7 @@ def notes(cfg):
     srv = cfg.get("server") or {}
     out = []
     if not srv.get("trusted_proxies") and not srv.get("door_secret"):
-        out.append("server.trusted_proxies is empty: add NPMPlus's address, or Jarvis won't see that a request came through Cloudflare")
+        out.append("server.trusted_proxies is empty: add your reverse proxy's address, or Jarvis won't see that a request came through Cloudflare")
     if not srv.get("public_name"):
         out.append("server.public_name is empty: set it to the name people type (jarvis.example.com)")
     return out

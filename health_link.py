@@ -30,6 +30,7 @@ import urllib.request
 
 import languard
 import pushrelay
+import standby
 import tools
 
 EVERY = 600
@@ -82,19 +83,18 @@ def brain(cfg):
     if not url:
         return _row("brain", label, "fail", "no brain is set up (sudo ./deploy/setup.sh model)")
     title = str(b.get("label") or name)
-    if b.get("api") == "anthropic" or not _on_lan(url):
+    if b.get("api") == "anthropic" or b.get("where") == "cloud" or not _on_lan(url):
         key = str(b.get("api_key") or "")
         if key.startswith("PUT-"):
             return _row("brain", label, "fail", f"{title}: its key has not been typed in yet")
         return _row("brain", label, "ok", f"{title}: a cloud service, not tried here")
     head = {"Authorization": "Bearer " + str(b.get("api_key") or "none")}
     st, why = _answers(url + "/models", head)
-    if st is None:
-        return _row("brain", label, "fail", f"{title} is not answering: {why}")
+    if st is None or st >= 500:
+        other = next((o for o in standby.others(b) if not standby.off()), None)
+        return _row("brain", label, "fail", (f"{title} is not answering: {why}" if st is None else f"{title} answers with an error ({st})") + (f". {standby.label(other[1])} stands in." if other else ". No other brain can step in."))
     if st in (401, 403):
         return _row("brain", label, "fail", f"{title} refused its key")
-    if st >= 500:
-        return _row("brain", label, "fail", f"{title} answers with an error ({st})")
     return _row("brain", label, "ok", title)
 
 
@@ -231,7 +231,26 @@ def outside_key(cfg, today=None):
     return _row("outside_key", label, "ok", f"good until {on}")
 
 
-CHECKS = (brain, voice, ears, house, search, database, notifications, outside_key, backup, disk)
+def models(cfg):
+    """2.5.0: is a brain that was checked still the same model, and does it hold what Hearth thinks it does."""
+    exam = sys.modules.get("exam_link")
+    if exam is None:
+        return _row("models", "Models", "off", "not checked")
+    said = [f"{b.get('label') or n}: {h}" for n, b in (cfg.get("brains") or {}).items() for h in exam.hints(n, b) if "uses only" not in h]
+    return _row("models", "Models", "warn" if said else "ok", " ".join(said)[:400] or "as they were checked")
+
+
+def outages(cfg):
+    """2.5.0: brains that didn't answer the last time somebody asked them, and who answers instead. Nobody is asked for this: it says what this copy has met."""
+    now = [d for d in standby.standing_in() if d["for"]]
+    said = [f"{d['for']} hasn't answered since {time.strftime('%H:%M', time.localtime(d['since']))}" + (f"; {d['by']} answers instead." if d["by"] else ".") for d in now]
+    return _row("standby", "Stepping in", "warn" if said else "ok", " ".join(said) or "every brain that was asked has answered")
+
+
+SEEN_ONLY = ("standby",)                                   # on the page, but nobody is woken for it: "Brain" tells when the usual one is off
+
+
+CHECKS = (brain, outages, models, voice, ears, house, search, database, notifications, outside_key, backup, disk)
 
 
 def run(cfg):
@@ -265,7 +284,7 @@ def news(mem, checks, now, hush=False):
         m["fails"] = m["fails"] + 1 if c["state"] == "fail" else 0
         m["worked"] = m.get("worked") or c["state"] in ("ok", "warn")      # something never set up right is for the page, not news
         c["since"] = m["since"]
-        if hush:
+        if hush or c["id"] in SEEN_ONLY:
             continue
         if c["state"] == "fail" and m["fails"] >= 2 and m["worked"] and m["told_state"] != "fail":
             say.append(f"{c['label']} has stopped working: {c['detail']}")
@@ -333,7 +352,7 @@ def one_brain(name, b):
     row = {"brain": name, "label": title, "model": str(b.get("model") or "")}
     if not url:
         return dict(row, state="off", detail="no address")
-    if b.get("api") == "anthropic" or not _on_lan(url):
+    if b.get("api") == "anthropic" or b.get("where") == "cloud" or not _on_lan(url):
         return dict(row, state="cloud", detail="a cloud service, not tried (that could cost money)")
     row["where"] = urllib.parse.urlsplit(url).netloc
     req = urllib.request.Request(url + "/models", headers={"Authorization": "Bearer " + str(b.get("api_key") or "none")})

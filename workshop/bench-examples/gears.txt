@@ -1,0 +1,20 @@
+#name Pair of Gears
+#say Twelve teeth drive twenty four, so the big gear turns at half the speed. Both sit on pegs with three tenths of a millimetre of room.
+#try bigger teeth | make them thicker | three to one instead
+#code
+units("mm")
+m = 2.5         # Size of the teeth
+z1 = 12         # Teeth of the small gear
+z2 = 24         # Teeth of the big gear
+h = 8           # Thickness
+fit = 0.3       # Room round the pegs
+peg = 4
+apart = m * (z1 + z2) / 2 + 0.15       # centre to centre, with a breath of play
+
+small_gear = gear(z1, m=m, h=h, bore=peg + fit) | align_z0(4.4) | mat("small gear", color=(0.93, 0.60, 0.20), roughness=0.45)
+big_gear = gear(z2, m=m, h=h, bore=peg + fit) | rot(0, 0, 180 / z2) | cut([cyl(m * z2 * 0.1, h + 4, at=(m * z2 * 0.31 * cos(i * pi / 3), m * z2 * 0.31 * sin(i * pi / 3), 0)) for i in range(6)]) | align_z0(4.4) | move(apart, 0, 0)
+  | mat("big gear", color=(0.20, 0.48, 0.70), roughness=0.45)
+base = box(apart + 34, 34, 4, at=(apart / 2, 0, 0), z0=0) | bevel(vertical, 8, segs=6) | bevel(top_rim, 0.8, segs=2)
+  | add([cyl(peg, h + 6, segs=48, at=(x, 0, 0), z0=3) for x in [0, apart]])
+  | mat("base", color=(0.30, 0.33, 0.37), roughness=0.7)
+#end

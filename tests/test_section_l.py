@@ -206,6 +206,16 @@ check("brain words: fable, gemma four, the mac studio, the servers, default",
       [guide_link.resolve(cfg, w)[0] for w in ("fable", "gemma four", "the mac studio", "the servers", "default")] ==
       ["fable", "gemma4", "studio", "network", "network"])
 
+TWO = {"boot_brain": "network", "brains": {"network": {"base_url": "http://192.168.1.2:8000/v1", "model": "dsv41-flash", "label": "The big DeepSeek"}, "studio": {"base_url": "http://192.168.1.3:4000/v1", "model": "main-mac", "label": "Mac Studio DeepSeek"},
+       "dsapi": {"base_url": "http://192.168.1.3:4000/v1", "model": "deepseek-chat", "label": "DeepSeek API", "where": "cloud"}, "claude": {"api": "anthropic", "base_url": "https://api.anthropic.com/v1", "model": "c", "label": "Claude"},
+       "gemma4": {"base_url": "http://192.168.1.6:1/v1", "model": "gemma4-12b"}}}
+said = {w: guide_link.resolve(TWO, w)[0] for w in ("the local deepseek", "deepseek", "the paid deepseek", "deepseek in the cloud", "deepseek api", "local gemma", "local", "claude", "the cloud one", "cloud gemma")}
+check("local and cloud: the same name twice, at home unless one says cloud or paid", said == {"the local deepseek": "network", "deepseek": "network", "the paid deepseek": "dsapi", "deepseek in the cloud": "dsapi", "deepseek api": "dsapi",
+      "local gemma": "gemma4", "local": "network", "claude": "claude", "the cloud one": None, "cloud gemma": None}, said)
+check("two in the cloud: it asks which", "Which one" in guide_link.resolve(TWO, "the cloud one")[1] and "no gemma in the cloud" in guide_link.resolve(TWO, "cloud gemma")[1])
+import brainstream  # noqa: E402
+check("a router at home that passes it on to a paid service counts as cloud everywhere, once that is said", brainstream.is_cloud(TWO["brains"]["dsapi"]) and not brainstream.is_cloud(TWO["brains"]["studio"]) and guide_link._is_cloud(TWO["brains"]["dsapi"]))
+
 languard.ALLOW_CLOUD_MODELS = False
 r = ask("try on fable")
 check("“try on fable” with cloud brains switched off: a polite no, brain unchanged",

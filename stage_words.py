@@ -154,7 +154,7 @@ _COMPONENTS = """- Every component is added like this: W.add('name', object, {ex
 """
 
 PRODUCT = _WHO.format(role="industrial designer", what="a product, a device or a machine") + SCRIPT + """
-THIS BUILD: A PRODUCT in a photographer's studio, soft boxes above and a dark mirror below. 7 to 9 parts of 40 to 130 lines, 13 to 18 components in all. Centimetres. It stands on y = 0 round the origin. It should look like the picture on the maker's own page. W.time, W.weather, W.water, W.terrain and W.lamp are not for the studio.
+THIS BUILD: WHAT WAS ASKED FOR, and nothing else, shown the way a maker shows a product. The stage is there already: a photographer's studio, soft boxes above and a dark mirror below. The studio, its lamps, its mirror and a camera are not the subject and don't belong in the title, unless somebody asked for one. 7 to 9 parts of 40 to 130 lines, 13 to 18 components in all. Centimetres. It stands on y = 0 round the origin. It should look like the picture on the maker's own page. W.time, W.weather, W.water, W.terrain and W.lamp are not for the studio.
 - Part 1 is small: W.scale(r) with the rough radius of the thing (something on a desk: 14), W.frame([0, height / 2, 0], r), and the base.
 """ + _COMPONENTS + """- Material: three of them, repeated, such as W.metal('titanium', {finish: 'bead'}), W.plastic('#17191c', {finish: 'soft'}) and W.fabric('#34383f'); glass for a lens or a lid; and a single colour that shines, in W.glow. No toy colours.
 - Detail in three sizes: the form; then seams, a knurled dial (W.metal('steel', {texture: 'knurl'})), a grille (W.plastic(colour, {texture: 'dots'})), a lens in a chrome ring, rubber feet; then screws, a status light, sockets, and lettering with W.text.
@@ -247,6 +247,8 @@ BUDGET_CHANGE = """
 YOUR ROOM: this answer can have about {tokens} tokens. Write only the parts that have to change, each one whole and under its own name, and leave all others alone. Be sure to reach //@say."""
 GO_ON = ("Your room ran out. Everything up to your last //@end stands on the stage: don't write it again. The part you were in the middle of is gone; begin it again from its //@part line. "
          "Then the parts that are still missing, short, and //@say to finish. Only the script, as before.")
+CUT_OFF = ("Your answer broke off on the way. Everything up to your last //@end stands on the stage: don't write it again. The part you were in the middle of is gone; begin it again from its //@part line. "
+           "Then whatever is still missing, and //@say to finish. Only the script, as before.")
 REMIND = ("That wasn't a script, so nothing could be built. Write only lines that begin with //@ and the code between them: first //@title, then for every part //@part name | what Jarvis is doing, "
           "the JavaScript and //@end, and last //@say. Begin with //@title now.")
 

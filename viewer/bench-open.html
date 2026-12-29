@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bench · Jarvis</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/vendor/esm/three/build/three.module.js",
+    "three/webgpu": "/vendor/esm/three/build/three.webgpu.js",
+    "three/tsl": "/vendor/esm/three/build/three.tsl.js",
+    "three/addons/": "/vendor/esm/three/examples/jsm/",
+    "three/examples/jsm/": "/vendor/esm/three/examples/jsm/",
+    "3d-force-graph": "/vendor/esm/3d-force-graph.mjs",
+    "three-spritetext": "/vendor/esm/three-spritetext.mjs"
+  }
+}
+</script>
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #15191d; color: #a9b0b6; font: 16px/1.5 -apple-system, "Segoe UI", sans-serif; }
+  #said { position: fixed; z-index: 60; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(560px, 80vw); padding: 10px 16px; border-radius: 12px; background: #12161ae6; color: #f3f1ea; text-align: center; transition: opacity .4s; pointer-events: none; }
+  #said:empty, #said.old { opacity: 0; }
+  .wk-light { padding: 10px 14px; border: 0; border-radius: 9px; font: 600 13.5px/1 -apple-system, "Segoe UI", sans-serif; cursor: pointer; }
+  @media (max-width: 760px), (max-height: 480px) { #said { top: 10px; bottom: auto; left: 12px; right: 12px; transform: none; max-width: none; font-size: 14px; } }      /* over the title, never over the picture */
+</style>
+</head>
+<body>
+<div id="said" role="status"></div>
+<script type="module">
+// One part in a window of its own, on the same stage as the desk's (viewer/v8/bench.js). Written for this project.   ?id=<id>
+const id = new URLSearchParams(location.search).get("id") || "", line = document.getElementById("said");
+const say = (text) => { line.textContent = text; line.className = ""; clearTimeout(say.t); say.t = setTimeout(() => { line.className = "old"; }, 9000); };
+window.__jarvis = { say: async (text) => say(text), status() {}, ask() {} };
+if (/^[a-f0-9]{12}$/.test(id)) { window.__benchAlone = id; await import("/v8/bench.js"); } else say("There is nothing to open here.");
+</script>
+</body>
+</html>

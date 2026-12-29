@@ -14,6 +14,8 @@ import threading
 import time
 import uuid
 
+import brainstream
+import ready_link
 import stage_brain
 import stage_script
 import stage_shelf as shelf
@@ -39,9 +41,9 @@ HOST = {"problem": ready, "log": lambda kind, text: None}
 # ================================================================ where should it stand?
 _SPACE = re.compile(r"\b(?:solar system|star system|galax(?:y|ies)|universe|cosmos|planets?|moons?|comets?|asteroids?|nebulae?|supernova|pulsar|wormholes?|black holes?|orbit\w*|rockets? launch|space(?: ?(?:station|ship|scene))?|"
                     r"mars|jupiter|saturn)\b", re.I)
-_PLACES = """airport archipelago beach bridge cabin campsite canyon castle cave city cliff cliffs coast desert farm forest fortress garden glacier harbor harbour island jungle kingdom lake landscape lighthouse
+_PLACES = """airport archipelago barn beach bridge cabin campsite canyon castle cave city cliff cliffs coast desert farm forest fortress garden glacier harbor harbour hill hills hillside hilltop island jungle kingdom lake landscape lighthouse
              market-place marketplace meadow monastery mountain mountains neighborhood neighbourhood oasis ocean palace park plantation pyramid pyramids reef river ruins sea shipwreck skyline skyscraper
-             skyscrapers stadium street temple terrain theme-park town valley village vineyard volcano waterfall world"""
+             skyscrapers stadium street temple terrain theme-park town valley village vineyard volcano watermill waterfall windmill windmills woods world"""
 _PLACE = re.compile(r"\b(?:" + "|".join(w.replace("-", " ") for w in _PLACES.split()) + r")\b", re.I)
 
 
@@ -73,6 +75,7 @@ class Build:
         # only while it is in memory
         self.sketch, self.sketch_v, self.sees, self.began, self.old = None, 0, False, now, bool(saved.get("parts"))
         self.gone = False
+        self.halfway, self.known = False, 0                              # saved in the middle of its work; how many pieces were there when it was asked for the present ones
         self.jobs, self.busy, self.stop, self.repaired, self.talk, self.put_off = [], False, False, {}, [], 0
         self.writing, self.letters, self.thinking, self.think_secs = None, 0, "", 0
 
@@ -86,6 +89,9 @@ class Build:
             return
         d = {k: getattr(self, k) for k in SAVED}
         d["status"] = "live" if self.status in ("building", "editing") else self.status
+        if self.halfway:                                                 # what the brain has written of it so far, or it wouldn't know its own parts afterwards
+            d["halfway"] = True
+            d["turns"] = [*self.turns, {"role": "assistant", "content": "\n".join(map(stage_script.written, stage_script.standing(self.parts[self.known:]))) or "//@say As far as I got, sir."}]
         if self.shelf:
             d["shelf"] = self.shelf
         if (self.render or {}).get("status") == "ready":
@@ -110,6 +116,10 @@ class Build:
                 self.says.append(piece["text"])
             if piece["op"] in ("say", "ack"):
                 self.remember("Jarvis", piece["text"])
+        if piece["op"] in ("part", "remove") and self.busy and self.status in ("building", "editing") and self.turns and self.turns[-1]["role"] == "user":      # after a restart of the hub everything up to here is still there
+            self.halfway = True
+            self.save()
+            self.halfway = False
 
     def remember(self, who, text):
         self.talk = [*self.talk, (who, text)][-12:]
@@ -145,6 +155,8 @@ class Build:
     # ---- the conversation with the brain
     def tell(self, role, content):
         """One more turn. Two in a row from the same side become one: some brains insist on taking turns."""
+        if role == "user":
+            self.known = len(self.parts)
         last = self.turns[-1] if self.turns else None
         if last and last["role"] == role:
             as_list = lambda c: c if isinstance(c, list) else [{"type": "text", "text": c}]          # noqa: E731
@@ -160,7 +172,7 @@ class Build:
         s["calls"] = s.get("calls", 0) + 1
         self.speed = result.get("speed") or self.speed
 
-    def listen(self, messages, most, effort, edit, room, heard):
+    def listen(self, messages, most, effort, edit, room, heard, turn=None):
         """One answer, taken apart while it arrives: every piece goes to the stage as soon as it is whole. heard(piece) sees it first, and may keep it back (True)."""
         reader, began = stage_script.Reader(), time.time()
         self.thinking, self.letters = "", 0
@@ -177,20 +189,48 @@ class Build:
 
         def on_think(text):
             self.thinking, self.think_secs = self.thinking + text, round(time.time() - began, 1)
-        result = stage_brain.ask(self, words.for_build(self.kind, self.stage), messages, most, effort, room=room, think=True, on_text=on_text, on_think=on_think, stop=lambda: self.stop)
-        take(reader.end(result.get("stop") in ("end_turn", "stop_sequence")))
+        result = stage_brain.ask(self, words.for_build(self.kind, self.stage), messages, most, effort, room=room, think=True, on_text=on_text, on_think=on_think, stop=lambda: self.stop, turn=turn)
+        if (reader.part or reader.rest.lstrip().startswith("//@pa")) and not result.get("error") and result.get("ended") is False and not self.stop:      # it ended in the middle of a part, and nobody said that it was over
+            result = {**result, "broke": True, "error": brainstream.CUT}
+        take(reader.end(not result.get("error") and result.get("stop") in ("end_turn", "stop_sequence")))
         self.writing, self.letters = None, 0
         self.bill(result)
         return result
 
+    def unbroken(self, messages, most, effort, edit, room, heard):
+        """listen(), and when the line breaks: once more by the same brain, then by another one at home. The parts that are whole stay, and it goes on after them."""
+        done, said = "", []
+
+        def once(piece):
+            if piece["op"] in ("title", "say", "ack", "wait", "note"):
+                if said and said[0] == piece["op"]:                      # it begins anew, and this was heard already
+                    spoken.append(said.pop(0))
+                    return True
+                spoken.append(piece["op"])
+            return heard(piece)
+        for turn in range(3):
+            spoken = []
+            more = [{"role": "assistant", "content": [{"type": "text", "text": done}]}, {"role": "user", "content": [{"type": "text", "text": words.CUT_OFF}]}] if done else []
+            result = self.listen([*messages, *more], most, effort, edit, room, once, turn=turn)
+            text = result.get("text") or ""
+            if not result.get("broke") or turn == 2 or self.stop:
+                break
+            self.stats["broken"] = self.stats.get("broken", 0) + 1
+            whole = stage_script.whole(text)
+            done, said = f"{done}\n{whole}".strip(), [] if whole else spoken
+            time.sleep(1.2)
+        if result.get("error"):
+            text = stage_script.whole(text)
+        return {**result, "text": f"{done}\n{text}".strip()} if done or result.get("error") else result
+
     def write(self, messages, most, effort, edit=False, room=None, heard=lambda piece: False):
-        """listen(), with help for a brain at home: once reminded when it talks instead of writing a script, and allowed to go on when its room ran out."""
+        """unbroken(), with help for a brain at home: once reminded when it talks instead of writing a script, and allowed to go on when its room ran out."""
         c, built = stage_brain.settings(), lambda: any(p["op"] == "part" for p in self.parts)
 
         def again(said, note):
             more = [{"role": "assistant", "content": [{"type": "text", "text": said}]}, {"role": "user", "content": [{"type": "text", "text": note}]}]
-            return self.listen([*messages, *more], most, effort, edit, room, heard)
-        result = self.listen(messages, most, effort, edit, room, heard)
+            return self.unbroken([*messages, *more], most, effort, edit, room, heard)
+        result = self.unbroken(messages, most, effort, edit, room, heard)
         if not self.local:
             return result
         text = result.get("text") or ""
@@ -250,6 +290,8 @@ class Build:
             self.turns.pop()
             self.status, self.message = "error", why
             return
+        if why:                                                          # what is there is whole, but it isn't all of it, and that is said
+            self.push({"op": "say", "text": "I didn't get to the end of it, sir: the brain broke off. What you see is as far as it got. Say “carry on” and I'll go on." if r.get("broke") else f"That is as far as it got, sir. {r.get('error') or ''}".strip()})
         self.tell("assistant", r.get("text") or "//@say Done, sir.")
         self.built = self.stats["built"] = round(time.time() - self.began, 1)
         self.stats["ttft"] = r.get("ttft")
@@ -267,7 +309,10 @@ class Build:
         self.after(r, began)
 
     def after(self, r, began):
-        if r.get("error") or not (r.get("text") or "").strip():
+        if r.get("error") and (r.get("text") or "").strip():             # a piece of the change is on the stage already
+            self.tell("assistant", r["text"])
+            self.push({"op": "say", "text": "Only a part of that change went through, sir: the brain broke off. Tell me once more what is missing."}, True)
+        elif r.get("error") or not (r.get("text") or "").strip():
             self.turns.pop()
             self.push({"op": "say", "text": f"That didn't go through, sir. {r.get('error') or ''}".strip()}, True)
         else:
@@ -408,6 +453,12 @@ def add(build):
     return build
 
 
+def at_work():
+    """What is being built or changed just now, for a page that was loaded anew: it shows a card for each."""
+    with LOCK:
+        return [b for b in ALL.values() if b.status in ("building", "editing") and not b.stop and not b.gone]
+
+
 def find(build_id):
     """The build with this id, from memory or from the disk, or None."""
     with LOCK:
@@ -418,8 +469,12 @@ def find(build_id):
         return None
     if (d.get("render") or {}).get("status") != "ready":
         d.pop("render", None)
+    halfway = d.pop("halfway", False)
     build = Build(**{**d, "id": build_id})
     build.old = True
+    if halfway:
+        build.push({"op": "say", "text": "Hearth was restarted while I was at this, sir, so something may be missing. Say “carry on” and I'll finish it."})
+        build.save()
     picture = shelf.picture(build_id, "sketch.jpg")
     if picture:
         build.sketch, build.sketch_v = shelf.b64(picture), 1
@@ -456,7 +511,9 @@ def start(brief, kind=None, picture=None, label=None, person=None, engine=None):
     kind = kind if kind in shelf.KINDS else None
     stage = stage_for(brief, kind)
     build = add(Build(kind=kind if kind in ("explain", "plan", "bench") else stage, stage=stage, brief=brief, person=person, engine=engine, sketch_label=label or ("Your sketch" if picture else None)))
-    return _begin(build, picture), None
+    _begin(build, picture)
+    ready_link.follow("workshop", build)
+    return build, None
 
 
 def workbench(person=None, engine=None):

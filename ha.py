@@ -2,7 +2,7 @@
 """Home Assistant tools: find, read and control anything in the house. Standard library only.
 
 config.json:
-  "home_assistant": {"url": "http://192.168.1.215", "token": "PUT-YOUR-HA-TOKEN-HERE"}
+  "home_assistant": {"url": "http://192.168.1.30:8123", "token": "PUT-YOUR-HA-TOKEN-HERE"}
 The token is a Long-Lived Access Token: HA -> your profile (bottom left) -> Security -> Long-lived access tokens ->
 Create token. Paste it into config.json yourself; it never goes to the browser.
 

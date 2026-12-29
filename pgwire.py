@@ -10,7 +10,7 @@ Enough for Jarvis's shared database, with no pip packages (so a Mac or Windows c
 The database is reached LAN-only by default (the same rule as Jarvis's models): a host outside the private ranges is
 refused unless allow_remote=True is passed explicitly (only for a configured URL when cloud is allowed).
 
-    c = pgwire.connect("postgresql://jarvis@192.168.1.206:5432/jarvis", password="...")
+    c = pgwire.connect("postgresql://jarvis@192.168.1.20:5432/jarvis", password="...")
     rows = c.query("select path, size from files where size > $1", [1000])   # -> list of tuples
     c.close()
 """

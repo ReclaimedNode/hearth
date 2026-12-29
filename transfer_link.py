@@ -85,7 +85,7 @@ def people(cfg):
     tr = cfg.get("transfer") or {}
     if "people" in tr:                       # an explicit list, even empty (a child's Jarvis: nobody may move it)
         return [str(x) for x in tr.get("people") or []]
-    t = (cfg.get("hands") or {}).get("people") or ["Sam"]
+    t = (cfg.get("hands") or {}).get("people") or cfg.get("people") or []
     return [str(x) for x in t]
 
 

@@ -1,0 +1,59 @@
+#title Beating Heart
+#say First the two upper chambers squeeze, then the two lower ones, and that is the lub-dub. Blue blood goes to the lungs and red blood goes out to the body. Try a runner's pulse.
+#try run faster | sleep | slow motion | hide the blood
+#steps the light | the muscle | the vessels | the blood | controls
+#code
+//# the light
+const { scene } = LAB.scene({ camera: [0.8, 1.1, 8.4], look: [0, 0.35, 0], fov: 38, bloom: 0.12, drift: 0.3, background: '#07060a' });
+LAB.light('studio', { size: 5, from: [4, 6, 7] }); const V = THREE.Vector3, rnd = LAB.random(12);
+const warm = new THREE.PointLight('#ff4a3a', 14, 12, 1.5); warm.position.set(-2.5, -1.5, 3); scene.add(warm);
+const pulse = LAB.slider('pulse', { label: 'Pulse', min: 40, max: 190, value: 68, step: 1, unit: 'beats a minute' });
+const slow = LAB.slider('slow', { label: 'Time', min: 0.1, max: 1, value: 0.7, step: 0.05, unit: 'x' });
+const power = LAB.slider('power', { label: 'Strength of the squeeze', min: 0.4, max: 1.5, value: 1, step: 0.05, unit: 'x' });
+const show = LAB.toggle('blood', { label: 'Blood', value: true });
+//# the muscle
+// Four chambers, each a ball that contains the middle point. The skin of the heart is the farthest of them in every direction, melted together: so each chamber can squeeze by itself.
+const rooms = [{ at: new V(0.34, -0.5, 0.0), r: 1.12, low: 1 }, { at: new V(-0.42, -0.28, 0.42), r: 0.98, low: 1 }, { at: new V(-0.62, 0.52, 0.12), r: 0.78, low: 0 }, { at: new V(0.42, 0.6, -0.4), r: 0.76, low: 0 }];
+const g = new THREE.SphereGeometry(1, 150, 110), pos = g.attributes.position, way = pos.array.slice(), n = pos.count, tint = new Float32Array(3 * n), grain = new Float32Array(n), fat = new Float32Array(n), vein = new Float32Array(n);
+for (let i = 0; i < n; i++) { const x = way[3 * i], y = way[3 * i + 1], z = way[3 * i + 2], w = LAB.noise(x * 2.2 + 5, y * 2.2, z * 2.2) * 2.4;
+  grain[i] = LAB.noise(x * 16 + y * 9 + 40, y * 5 + w * 2, z * 16 + 40); fat[i] = LAB.clamp((LAB.noise(x * 4 + 9, y * 4 + 9, z * 4 + 9) - 0.42) * 4, 0, 1) * Math.exp(-(((y - 0.32 + 0.16 * x) / 0.16) ** 2)); vein[i] = Math.exp(-(((LAB.noise(x * 3.1 + 20, y * 1.7 + 20, z * 3.1 + 20) - 0.5) / 0.022) ** 2)) * LAB.clamp(0.75 - y, 0, 1); }
+g.setAttribute('color', new THREE.BufferAttribute(tint, 3)); const heart = new THREE.Group(); scene.add(heart); heart.rotation.z = 0.32;
+const muscle = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.55, metalness: 0, clearcoat: 0.45, clearcoatRoughness: 0.35, envMapIntensity: 0.5 })); heart.add(muscle);
+let beat = 0, up = 0, down = 0, litres = 0; const bump = (x, from, to) => { const u = (x - from) / (to - from); return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * Math.pow(u, 0.7)) ** 2; };
+function skin() {
+  const size = rooms.map((o) => o.r * (1 - (o.low ? 0.15 * down : 0.2 * up) * power.value));
+  for (let i = 0, j = 0; i < n; i++, j += 3) {
+    let x = way[j], y = way[j + 1], z = way[j + 2], s = 0;
+    for (let k = 0; k < 4; k++) { const c = rooms[k].at, d = x * c.x + y * c.y + z * c.z, r = size[k]; s += Math.exp(9 * (d + Math.sqrt(Math.max(0, d * d - c.lengthSq() + r * r)))); }
+    let r = Math.log(s) / 9; r *= 1 + 0.34 * Math.max(0, -y) ** 4; r += 0.022 * (grain[i] - 0.5) + 0.05 * fat[i] + 0.03 * vein[i] - 0.05 * Math.exp(-(((y - 0.3 + 0.16 * x) / 0.07) ** 2));      // pointed below, a groove between upper and lower chambers
+    const a = 0.16 * down * power.value * LAB.clamp(-y, 0, 1), ca = Math.cos(a), sa = Math.sin(a), px = x * r, pz = z * r;                   // the lower chambers wring themselves out like a cloth
+    pos.array[j] = px * ca - pz * sa; pos.array[j + 1] = y * r * (1 - 0.03 * down); pos.array[j + 2] = px * sa + pz * ca;
+    const b = 0.75 + 0.5 * grain[i], f = 0.8 * fat[i], v = vein[i] * 0.75; tint[j] = LAB.lerp(LAB.lerp(0.3 * b, 0.72, f), 0.62, v); tint[j + 1] = LAB.lerp(LAB.lerp(0.055 * b, 0.42, f), 0.03, v); tint[j + 2] = LAB.lerp(LAB.lerp(0.05 * b, 0.16, f), 0.04, v);
+  }
+  pos.needsUpdate = g.attributes.color.needsUpdate = true; g.computeVertexNormals();
+}
+//# the vessels
+const RED = '#a3161c', BLUE = '#2b3f86', path = (...p) => new THREE.CatmullRomCurve3(p.map((q) => new V(...q)));
+const pipes = [{ way: path([0.1, 0.5, 0.0], [0.0, 1.45, 0.15], [0.15, 2.15, 0.1], [0.75, 2.4, -0.25], [1.2, 1.9, -0.7], [1.3, 0.6, -1.15], [1.15, -2.4, -1.35]), r: 0.29, color: RED, low: 1, out: 1 }, { way: path([-0.3, 0.45, 0.65], [-0.05, 1.3, 0.75], [0.45, 1.75, 0.35], [1.2, 1.85, 0.1], [2.3, 1.95, 0.0]), r: 0.26, color: BLUE, low: 1, out: 1 },
+  { way: path([-0.95, 3.1, 0.0], [-0.9, 2.1, 0.02], [-0.8, 1.2, 0.05], [-0.7, 0.6, 0.1]), r: 0.24, color: BLUE, low: 0, out: 0 }, { way: path([-1.0, -2.7, -0.35], [-1.0, -1.5, -0.35], [-0.95, -0.4, -0.2], [-0.75, 0.3, 0.0]), r: 0.25, color: BLUE, low: 0, out: 0 },
+  { way: path([2.3, 1.15, -0.75], [1.5, 1.05, -0.75], [0.9, 0.85, -0.6], [0.5, 0.7, -0.45]), r: 0.17, color: RED, low: 0, out: 0 }, { way: path([-2.4, 1.0, -0.8], [-1.4, 1.0, -0.95], [-0.4, 0.95, -0.85], [0.3, 0.7, -0.5]), r: 0.17, color: RED, low: 0, out: 0 },
+  { way: path([0.12, 2.2, 0.1], [0.05, 2.7, 0.15], [-0.1, 3.3, 0.2]), r: 0.12, color: RED, low: 1, out: 1 }, { way: path([0.55, 2.35, -0.1], [0.65, 2.8, -0.1], [0.75, 3.3, -0.05]), r: 0.12, color: RED, low: 1, out: 1 }];
+for (const p of pipes) { p.mesh = new THREE.Mesh(new THREE.TubeGeometry(p.way, 70, p.r, 24), new THREE.MeshPhysicalMaterial({ color: p.color, roughness: 0.4, clearcoat: 0.7, clearcoatRoughness: 0.3, transparent: true, opacity: 0.62, depthWrite: false })); heart.add(p.mesh); p.points = p.way.getSpacedPoints(120); }
+//# the blood
+const N = 5200, blood = LAB.glow(N, { size: 0.085, brightness: 0.75 }), of = new Uint8Array(N), at = new Float32Array(N), ox = new Float32Array(N), oy = new Float32Array(N), oz = new Float32Array(N), big = [0, 0, 0, 1, 1, 1, 2, 3, 4, 5, 6, 7]; heart.add(blood);
+for (let i = 0; i < N; i++) { of[i] = big[Math.floor(rnd() * big.length)]; at[i] = rnd(); const p = pipes[of[i]], a = rnd() * 6.2832, r = p.r * 0.72 * Math.sqrt(rnd()); ox[i] = r * Math.cos(a); oy[i] = r * Math.sin(a) * 0.6; oz[i] = r * Math.sin(a); blood.big[i] = 0.5 + 0.8 * rnd(); }
+LAB.step((dt) => { beat += dt * slow.value * pulse.value / 60; const x = beat % 1, q = LAB.clamp(0.42 * Math.sqrt(pulse.value / 70), 0.42, 0.62); up = bump(x, 0, 0.2); down = bump(x, 0.16, 0.16 + q); litres = pulse.value * 0.07 * power.value;
+  for (let i = 0; i < N; i++) { const p = pipes[of[i]], v = p.out ? 0.05 + 1.15 * down * power.value : 0.12 + 0.35 * (1 - down) * (1 - up); at[i] += dt * slow.value * v * 0.8 / Math.max(0.6, p.points.length / 120); if (at[i] > 1) at[i] -= 1; } });
+LAB.frame(() => {
+  skin(); for (const p of pipes) { const s = p.out ? 1 + 0.07 * down * power.value : 1; p.mesh.scale.set(1, 1, s); }
+  for (let i = 0; i < N; i++) { const p = pipes[of[i]], f = at[i] * 120, a = p.points[Math.floor(f)], b = p.points[Math.min(120, Math.floor(f) + 1)], k = f % 1, l = p.out ? 0.35 + 0.9 * down : 0.45, red = p.color === RED;
+    blood.at.set([a.x + (b.x - a.x) * k + ox[i], a.y + (b.y - a.y) * k + oy[i], a.z + (b.z - a.z) * k + oz[i]], 3 * i); blood.tint.set(red ? [1.0 * l, 0.16 * l, 0.12 * l] : [0.2 * l, 0.38 * l, 1.0 * l], 3 * i); }
+  blood.update(); blood.visible = show.value;
+});
+//# controls
+LAB.number('Now', () => up > 0.15 ? 'Upper chambers squeeze' : down > 0.15 ? 'Lower chambers squeeze' : 'It fills again');
+LAB.number('Pumped', () => litres.toFixed(1) + ' litres a minute');
+LAB.number('Pressure', () => Math.round(78 + 42 * down * power.value) + ' mmHg');
+LAB.number('Beats a day', () => (pulse.value * 1440).toLocaleString('en-US'));
+LAB.caption('Red carries oxygen, blue comes back for more');
+#end

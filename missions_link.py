@@ -31,6 +31,8 @@ import urllib.parse
 import uuid
 
 import languard
+import sealed
+import standby
 import tools
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -203,7 +205,7 @@ def fail(mid, note):
 def opencode_config(cfg, hands):
     """opencode.json for one worker: the LAN brain as an OpenAI-compatible provider, edits only when this kind needs
     hands, no shell, nothing outside the worker's folder."""
-    _name, b = _brain(cfg)
+    _name, b = standby.pick(cfg, _brain(cfg)[0])                 # the one that is there now
     model = b.get("model") or "model"
     key = b.get("api_key") if b.get("api_key") and not str(b.get("api_key")).startswith("PUT-") else "none"
     ctx_len = int(b.get("context") or _mc(cfg).get("context") or 32768)          # 2.4.7: what the brain itself says comes first
@@ -654,11 +656,11 @@ CTYPE = {"html": "text/html; charset=utf-8", "js": "application/javascript", "mj
 # "missions": {"allow_cdn": true} in config.json: then the browser showing the app fetches libraries from those CDNs.
 APP_CSP_LOCAL = ("default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; "
                  "style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; "
-                 "connect-src 'self'; form-action 'none'; "
+                 "connect-src 'self'; frame-src 'self'; object-src 'none'; form-action 'none'; "
                  "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads")
 APP_CSP_CDN = ("default-src 'self' data: blob: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https:; "
                "style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; img-src 'self' data: blob: https:; "
-               "media-src 'self' data: blob: https:; connect-src 'self' https: wss:; form-action 'none'; "
+               "media-src 'self' data: blob: https:; connect-src 'self' https: wss:; frame-src 'self' https:; object-src 'none'; form-action 'none'; "
                "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads")
 # With "allow_cdn" on, a built app may load libraries and data from the internet (Sam's choice, 2026-10-30), but it stays
 # SANDBOXED: an opaque origin with no allow-same-origin, so it can never read Jarvis's notes, settings or API, and so has
@@ -722,11 +724,16 @@ def serve_app(handler, path):
             http.server.BaseHTTPRequestHandler.end_headers(handler)
             handler.wfile.write(msg)
             return True
-    data = open(full, "rb").read()
+    data, ending = open(full, "rb").read(), full.rsplit(".", 1)[-1].lower()
+    csp = APP_CSP_CDN if allow_cdn() else APP_CSP_LOCAL
+    if ending == "html":                     # 2.5.0: no WebRTC, the one way out that no policy shuts
+        data, csp = sealed.guarded(data), f"{csp}; {sealed.GUARDED}"
+    elif ending == "svg":                    # a drawing opened by itself could run scripts too
+        csp = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
     handler.send_response(200)
-    handler.send_header("Content-Type", CTYPE.get(full.rsplit(".", 1)[-1].lower(), "application/octet-stream"))
+    handler.send_header("Content-Type", CTYPE.get(ending, "application/octet-stream"))
     handler.send_header("Content-Length", str(len(data)))
-    handler.send_header("Content-Security-Policy", APP_CSP_CDN if allow_cdn() else APP_CSP_LOCAL)
+    handler.send_header("Content-Security-Policy", csp)
     handler.send_header("X-Content-Type-Options", "nosniff")
     handler.send_header("Cache-Control", "no-cache")
     import http.server
@@ -770,8 +777,9 @@ def handle(handler, method, raw_path, payload):
         handler._json({"builds": builds()[:20]})
         return True
     if method == "POST" and path == "/mission_start":
-        if "missions" in (tools.limits(CTX["cfg"] or {}).get("deny_groups") or []):     # a child's Jarvis: the page's own
-            handler._json({"error": "That isn't switched on for you."}, 403)            # buttons obey the same switch as the tool
+        off = tools.switched_off(CTX["cfg"] or {}, "missions", what=str((payload or {}).get("brief") or ""))     # a child's Jarvis: the page's own
+        if off:                                                                         # buttons obey the same switch as the tool
+            handler._json({"error": off}, 403)
             return True
         p = payload or {}
         m, err = start(p.get("kind"), p.get("brief"), {"from_teardown": True} if p.get("from_teardown") is True else None)    # "my own version of that"

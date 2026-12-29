@@ -48,6 +48,10 @@ Hearth in about half an hour.
 **Makes things**
 - **The Workshop:** "build me a mechanical watch movement". A live 3D model you change by talking, pull apart with
   hand gestures, and export for 3D printing.
+- **The Bench:** "design me a box with a lid that fits". Real parts for a 3D printer, that can be pulled apart, changed by
+  talking and saved as 3MF.
+- **The Lab:** "simulate a double pendulum". A working simulation with sliders and live numbers, written while you
+  watch, that you change by talking.
 - **The Team:** "put the team on ...". A boss and specialists research the web and report back.
 - **The Studio:** "make me a 20 second ad". A finished, narrated video rendered on your server.
 

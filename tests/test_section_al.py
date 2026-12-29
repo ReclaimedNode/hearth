@@ -76,11 +76,12 @@ done = [dict(p, n=i) for i, p in enumerate(read(part("a", code="W.add('the first
 check("what stands: the newest of each name, without what was removed", [(p["name"], p["code"][:14]) for p in stage_script.standing(done)] == [("a", "W.add('another"), ("c", "W.add(new THRE")], stage_script.standing(done))
 check("a part written down can be read again", read(stage_script.written(whole[1])) == [whole[1]])
 check("whole parts of an answer that broke off", stage_script.whole(part("a") + "//@part b | B\nconst half").strip().endswith("//@end") and "half" not in stage_script.whole(part("a") + "//@part b | B\nconst half"))
-for brief, kind, stage in (("a mechanical watch movement", None, "studio"), ("an island with a lighthouse", None, "world"), ("the solar system", None, "space"), ("a wireless speaker", "world", "world"), ("how a black hole works", "explain", "space"),
+for brief, kind, stage in (("a mechanical watch movement", None, "studio"), ("an island with a lighthouse", None, "world"), ("a 3d scene of a windmill on a hill", None, "world"), ("a teapot", None, "studio"), ("the solar system", None, "space"), ("a wireless speaker", "world", "world"), ("how a black hole works", "explain", "space"),
                            ("how a bridge carries weight", "explain", "studio"), ("a castle", "plan", "studio"), ("a comet", "bench", "studio")):
     if stage_build.stage_for(brief, kind) != stage:
         check(f"“{brief}” stands in the {stage}", False, stage_build.stage_for(brief, kind))
 check("places, things and space get their own stage", True)
+check("the studio is told as the place where a thing stands, not as the thing", "are not the subject" in stage_build.words.for_build("studio", "studio"))
 
 # ================================================================ 2. builds, with a brain that answers from a list
 stage_shelf.FOLDER[0] = os.path.join(WORK, "data", "workshop")
@@ -208,6 +209,7 @@ check("a cloud brain: its instructions and the last message are marked to be rem
 b = begin("a boat", "Only words.")
 check("... it is not reminded", len(ASKED) == 1 and b.status in ("live", "error"))
 WHO["name"] = "home"
+check("the receipt knows Opus 5.6", stage_brain.cost("claude-opus-5-6", {"input_tokens": 1e6, "output_tokens": 1e6}) == 24)
 check("the receipt", stage_brain.cost("claude-opus-5-5", {"input_tokens": 1e6, "output_tokens": 1e6}) == 24 and stage_brain.cost("claude-opus-5-5", {"input_tokens": 1e6, "output_tokens": 1e6}, "fast") == 48 and stage_brain.cost("home-1", {"output_tokens": 1e6}) == 0)
 
 # repairs
@@ -439,6 +441,7 @@ try:
 except Exception:  # noqa: BLE001
     sync_playwright = None
 if sync_playwright and os.path.isfile(BUNDLE):
+    import sealed
     from workshop_link import STAGE_POLICY
     code = open(BUNDLE, encoding="utf-8").read().replace("</script", "<\\/script").replace("<!--", "<\\!--")
     world = open(os.path.join(SRC, "workshop", "world.html"), encoding="utf-8").read().replace("<!--STAGE-KIT-->", "<script>" + code + "\nwindow.__WORKSHOP_KIT=__WORKSHOP_KIT;</script>", 1)
@@ -448,7 +451,7 @@ if sync_playwright and os.path.isfile(BUNDLE):
 
     def serve(r):
         path = r.request.url.split("hub.test", 1)[1]
-        r.fulfill(content_type="text/html", headers={"Content-Security-Policy": STAGE_POLICY}, body=world) if path.startswith("/w") else r.fulfill(content_type="text/html", body=desk) if path.startswith("/?") else r.fulfill(status=404, body="")
+        r.fulfill(content_type="text/html", headers={"Content-Security-Policy": sealed.policy(STAGE_POLICY, world)}, body=world) if path.startswith("/w") else r.fulfill(content_type="text/html", body=desk) if path.startswith("/?") else r.fulfill(status=404, body="")
     with sync_playwright() as p:
         how = {"args": ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]}
         browser = p.chromium.launch(**how)

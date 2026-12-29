@@ -9,7 +9,7 @@ Children's Hearth have limits that the adults set. The family also shares one se
 info, Wi-Fi, chores) that everyone can read and only adults can change.
 
 ```
-NPMPlus -> front door (port 4700: sign-in, LAN only)
+reverse proxy -> front door (port 4700: sign-in, LAN only)
              -> Sam's Hearth    127.0.0.1:4701   /opt/knowledge-galaxy   database hearth
              -> Riley's Hearth  127.0.0.1:4702   /opt/hearth-riley      database hearth_riley
              -> Casey's Hearth  127.0.0.1:4703   /opt/hearth-casey      database hearth_casey   (child)
@@ -27,15 +27,15 @@ With no database in `config.json`, the installer asks once (or give `--family-db
   and they are set again on every family setup, so a removed person loses access at once. Each person's own Hearth
   runs from its folders (no shared database for standby copies).
 - `here`: PostgreSQL installed on this machine (127.0.0.1 only), with a login made for you; then everything below
-  works as with TrueNAS, without step 1.
+  works as with your own database server, without step 1.
 - `existing`: your own PostgreSQL (step 1 below, then it asks for the address and password).
 A family that ran without a database before 1.23.0 keeps its `accounts.json` until you run
 `sudo ./deploy/setup.sh family --family-db sqlite`. That carries every sign-in, limit and setting over (the old file is
 kept as `accounts.json.moved`). Nobody has to sign in again.
 
-### 1. One time on TrueNAS: let Hearth's database login create databases
+### 1. Only with a PostgreSQL of your own, once: let Hearth's database login create databases
 
-In the TrueNAS shell:
+On the machine it runs on (here in Docker, in a container named `hearth-db`):
 ```
 C=$(sudo docker ps --format '{{.Names}}' | grep -m1 hearth-db) && sudo docker exec -i "$C" sh -c 'psql -U "$POSTGRES_USER" -d postgres -c "ALTER ROLE hearth CREATEDB CREATEROLE;"'
 ```
@@ -51,7 +51,7 @@ sudo ./deploy/install.sh --family "Sam:adult,Riley:adult,Casey:child,Quinn:child
 * The **first person keeps the Hearth already installed** (all its notes, memory and database). List them first.
 * At the end it prints a **one-time setup code** for each person. Hand them out: at the sign-in page, press
   "First time? Use a setup code", type your name and code, then choose your own passphrase (8+ characters).
-* NPMPlus and Technitium don't change: NPMPlus still points at the VM's port 4700, which is now the sign-in.
+* A reverse proxy and your DNS don't change: the proxy still points at the VM's port 4700, which is now the sign-in.
 * Later upgrades are just `sudo ./deploy/install.sh`: every person's Hearth is upgraded together.
 * To add someone later: `sudo ./deploy/setup.sh family --add "Quinn:child"`, or on the Settings page (see Masters below).
 
@@ -92,7 +92,7 @@ It applies wherever Hearth speaks to that person: the page, the Hearth app, spok
 notifications.
 
 On the **Settings page** an adult can: see who is set up and whose Hearth is running, open a child's Hearth ("Viewing
-Casey's Hearth", then "Back to mine"), switch a child's limits on or off (applied within a minute), see each signed-in
+Casey's Hearth", then "Back to mine"), set what a child may do (each feature on Allow, Ask a grown-up or Off; applied within a minute), see each signed-in
 device and sign one out, and make a new setup code for a child or for themselves (the old passphrase stops working and
 every device is signed out). Each adult resets their own passphrase; the other adult can't, unless they are a master
 (below).
@@ -109,9 +109,10 @@ under **Brains**:
 * **Who uses which brain**: for each grown-up, tick the brains they may switch between and choose the one they start
   on. A child starts on the one brain chosen for them and stays on it (children don't switch brains).
 * **Someone added later** starts on the family default.
+* **What paid brains may cost** in a month, for the household and for each person (2.5.0), and which brain **steps in** when another is off: see `deploy/MODELS.md`.
 
 Each person's Hearth picks up a change within a minute. Each one receives only its own brains and keys, sealed so that
-only that person's Hearth can open them: a child's Hearth never holds a key to a brain it wasn't given. The first
+only that person's Hearth can open them: a child's Hearth never holds a key to a brain it wasn't given (or that a master let step in for everyone). The first
 install of 1.17.0 fills the shelf from the brains in the hub's `config.json`, so nothing changes until a master changes
 it; after that the Settings page is where brains are set (the `brains` block in each `config.json` is only a fallback).
 
@@ -156,7 +157,7 @@ person or a master a child, two people with the same name.
 **Getting someone back** after a remove: add the same name again. Their database (memory, conversations) is picked up
 again because it was kept; their notes folder is in the archive, to copy back by hand:
 `sudo cp -a /var/lib/hearth-changes/archive/quinn-<date>/notes/. /opt/hearth-quinn/notes/ && sudo chown -R hearth-quinn: /opt/hearth-quinn/notes`.
-**Deleting for good**: `sudo rm -rf /var/lib/hearth-changes/archive/quinn-<date>`, and on TrueNAS drop the database
+**Deleting for good**: `sudo rm -rf /var/lib/hearth-changes/archive/quinn-<date>`, and in PostgreSQL drop the database
 `hearth_quinn` and its login.
 
 **How the page does this without the sign-in having root.** The front door runs as its own Linux user and cannot make
@@ -194,6 +195,9 @@ it, and no Hearth ever sees anyone's code.
   their Hearth rings when it calls them). An adult can also allow "any phone" for themselves; a child never.
 * **Wrong codes:** 3 in a row and that calling number is blocked for 15 minutes. Recent attempts show on the Settings page,
   and so do the phones blocked right now, each with **unblock now** for any grown-up who doesn't want to wait (1.10.0).
+* **Ask a grown-up (2.5.0):** the child's Hearth asks the sign-in, which tells every grown-up's Hearth. The first answer counts. A yes is written into the
+  child's limits with the time it runs out (an hour; ten minutes for messages, money and locks). The child's Hearth can only read them, and its own
+  secret can ask but not answer.
 * **Children's limits apply on calls too**, because the call is answered by the child's own Hearth.
 * **Calls out** ("call me in 10 minutes") ring that person's own cell from the family number.
 

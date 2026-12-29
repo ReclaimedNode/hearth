@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Connect the family's Jarvis to Jarvis Texts on the Mac (run on the hub VM, as root):
-    sudo ./deploy/setup.sh texts --url http://192.168.1.6:4790
+    sudo ./deploy/setup.sh texts --url http://192.168.1.60:4790
 Asks for the token install-mac.sh printed (typed or pasted, not shown), checks the Mac answers, and writes
 "texts": {"imessage": {"url", "token"}} into every family member's config (the hub's and /opt/jarvis-*), then
 restarts them. The token never leaves this machine except to the Mac itself.
@@ -41,7 +41,7 @@ def main():
         raise SystemExit("run with sudo")
     u = urllib.parse.urlsplit(a.url)
     if u.scheme != "http" or not u.hostname:
-        raise SystemExit("--url looks like http://192.168.1.6:4790")
+        raise SystemExit("--url looks like http://192.168.1.60:4790")
     token = getpass.getpass("Hearth Texts token (from the Mac, not shown): ").strip()
     if len(token) < 24:
         raise SystemExit("that token is too short: copy the whole line after 'token:' on the Mac")

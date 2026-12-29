@@ -7,7 +7,7 @@ There is NO browser speech recognition anywhere in this project: browsers send t
 config.json -> profiles.<mode>.hearing:
   backend     "auto"      mlx_whisper on Apple Silicon, faster_whisper elsewhere, in THIS process
               "mlx-whisper" / "faster-whisper"   force one of those
-              "openai"    an OpenAI-style /v1/audio/transcriptions server on the LAN (e.g. mlx_audio on OFFICE-MAC)
+              "openai"    an OpenAI-style /v1/audio/transcriptions server on the LAN (e.g. mlx_audio on another computer)
   model       large model, used for commands           e.g. "mlx-community/whisper-large-v3-turbo"
   wake_model  small fast model, used for the wake word e.g. "mlx-community/whisper-small-mlx"
   url         server base URL (backend "openai" only)

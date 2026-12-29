@@ -1,0 +1,62 @@
+#title Hydrogen Meets Oxygen
+#say Hydrogen and oxygen can fly past each other for years. Only a hard enough hit breaks the old bonds. Press spark, and each new water molecule sets off its neighbours.
+#try spark | hotter | colder | start again
+#steps the light | the molecules | collisions | the reaction | controls
+#code
+//# the light
+const { scene } = LAB.scene({ camera: [5.2, 3.6, 8.4], look: [0, 0, 0], fov: 40, bloom: 0.18, drift: 0.4, background: '#05070c' });
+LAB.light('studio', { size: 5, strength: 0.65 }); LAB.ground({ y: -2.62, color: '#0c0f14', gloss: 0.55, size: 22 });
+const V = THREE.Vector3, rnd = LAB.random(5), S = 2.35, H2 = 150, O2 = 75, MAX = H2 + O2;                   // two hydrogen molecules for every oxygen molecule: it comes out even
+const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2 * S + 0.24, 2 * S + 0.24, 2 * S + 0.24)), new THREE.LineBasicMaterial({ color: '#5f86b8', transparent: true, opacity: 0.5 })); scene.add(edge);
+const hot = LAB.slider('heat', { label: 'Heat it', min: 100, max: 1500, value: 300, step: 10, unit: 'K' });
+const wall = LAB.slider('barrier', { label: 'How hard a hit must be', min: 0.4, max: 2, value: 1, step: 0.05, unit: 'x' });
+const slow = LAB.slider('time', { label: 'Time', min: 0.1, max: 2, value: 0.8, step: 0.05, unit: 'x' });
+//# the molecules
+// kind 0: H2, 1: O2, 2: H2O. Atoms are drawn as balls that sink a little into each other, as electron clouds do
+const kind = new Uint8Array(MAX), p = [], v = [], q = [], w = [], fresh = new Float32Array(MAX), alive = new Uint8Array(MAX);
+const ball = (color, n, r) => { const m = new THREE.InstancedMesh(new THREE.SphereGeometry(r, 28, 20), new THREE.MeshPhysicalMaterial({ color, roughness: 0.25, clearcoat: 0.8, clearcoatRoughness: 0.15, envMapIntensity: 0.9 }), n); m.frustumCulled = false; m.castShadow = true; scene.add(m); return m; };
+const white = ball('#aab4c2', 2 * MAX, 0.1), red = ball('#b3201c', 2 * MAX, 0.155), mass = [2, 32, 18];
+const F = 5000, sparks = LAB.glow(F, { size: 0.09, brightness: 0.9 }), sv = new Float32Array(3 * F), life = new Float32Array(F), sk = new Float32Array(F); let next = 0; sparks.at.fill(-99); scene.add(sparks);
+const flash = new THREE.PointLight('#ff9a4a', 0, 14, 1.3); scene.add(flash); let blaze = 0, kelvin = 300, made = 0, hits = 0, rate = 0;
+const dir = (o) => o.set(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1).normalize();
+const pace = (k, T) => 1.9 * Math.sqrt(T / 300) * Math.sqrt(18 / mass[k]) * (0.55 + 0.9 * rnd()) * 0.55;       // the same heat: light molecules fly four times as fast as heavy ones
+for (let i = 0; i < MAX; i++) { p.push(new V()); v.push(new V()); q.push(new THREE.Quaternion()); w.push(new V()); }
+function start() { kelvin = hot.value; made = hits = blaze = 0; for (let i = 0; i < MAX; i++) { alive[i] = 1; kind[i] = i < H2 ? 0 : 1; fresh[i] = 0; p[i].set(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1).multiplyScalar(S * 0.95); dir(v[i]).multiplyScalar(pace(kind[i], kelvin)); q[i].random(); dir(w[i]).multiplyScalar(2 + 3 * rnd()); } }
+start();
+//# collisions
+const d = new V(), rel = new V(), c = new V(), spin = new THREE.Quaternion(); let push = 0;
+function burst(at, n, T) { for (let i = 0; i < n; i++) { next = (next + 1) % F; at.toArray(sparks.at, 3 * next); dir(d).multiplyScalar(0.6 + 2.4 * rnd()).toArray(sv, 3 * next); life[next] = 1; sk[next] = T * (0.7 + 0.6 * rnd()); } }
+//# the reaction
+// 2 H2 + O2 becomes 2 H2O. It needs one hard hit to break bonds, and gives back far more than it took: that is why it runs away by itself
+function react(o, h) {
+  let other = -1, best = 1e9; for (let i = 0; i < MAX; i++) if (alive[i] && kind[i] === 0 && i !== h) { const s = p[i].distanceToSquared(p[o]); if (s < best) { best = s; other = i; } } if (other < 0) return;
+  c.copy(p[o]).add(p[h]).multiplyScalar(0.5); alive[other] = 0; for (const [i, side] of [[o, 1], [h, -1]]) { kind[i] = 2; fresh[i] = 1; dir(d); p[i].copy(c).addScaledVector(d, 0.16 * side); dir(v[i]).multiplyScalar(4.6 + 1.6 * rnd()); dir(w[i]).multiplyScalar(12); }
+  made += 2; blaze = Math.min(3, blaze + 0.8); flash.position.copy(c); burst(c, 46, 2600);
+}
+LAB.button('spark', { label: 'Spark' }, () => { burst(new V(), 160, 7000); blaze = 2; flash.position.set(0, 0, 0); for (let i = 0; i < MAX; i++) if (alive[i] && p[i].length() < 0.95) dir(v[i]).multiplyScalar(7.5); });
+LAB.button('again', { label: 'Start again' }, start);
+LAB.step((dt0) => {
+  const dt = dt0 * slow.value, size = [0.17, 0.24, 0.22]; let sum = 0, count = 0;
+  for (let i = 0; i < MAX; i++) { if (!alive[i]) continue; const a = p[i], b = v[i]; a.addScaledVector(b, dt); for (const k of ['x', 'y', 'z']) if (Math.abs(a[k]) > S) { a[k] = Math.sign(a[k]) * S; const want = pace(kind[i], hot.value), now = b.length() || 1; b.multiplyScalar(1 + 0.25 * (want / now - 1)); b[k] = -Math.sign(a[k]) * Math.abs(b[k]); }       // the walls have the temperature one sets
+    const s = w[i].length(); spin.setFromAxisAngle(d.copy(w[i]).divideScalar(s || 1), s * dt); q[i].premultiply(spin); fresh[i] = Math.max(0, fresh[i] - dt * 0.8); sum += mass[kind[i]] * b.lengthSq(); count++; }
+  kelvin += (sum / Math.max(1, count) / 18 / (1.9 * 0.55 * 1.02) ** 2 * 300 - kelvin) * Math.min(1, dt * 4);
+  for (let i = 0; i < MAX; i++) if (alive[i]) for (let j = i + 1; j < MAX; j++) { if (!alive[j]) continue; const x = p[i].x - p[j].x, y = p[i].y - p[j].y, z = p[i].z - p[j].z, r = size[kind[i]] + size[kind[j]], s = x * x + y * y + z * z; if (s > r * r || s === 0) continue;
+    const l = Math.sqrt(s); d.set(x / l, y / l, z / l); rel.copy(v[i]).sub(v[j]); const into = rel.dot(d); if (into >= 0) continue; hits++; push++;
+    if (kind[i] + kind[j] === 1 && -into > 6.2 * wall.value) { react(kind[i] === 1 ? i : j, kind[i] === 0 ? i : j); continue; }
+    const mi = mass[kind[i]], mj = mass[kind[j]], k = -2 * into / (1 / mi + 1 / mj); v[i].addScaledVector(d, k / mi); v[j].addScaledVector(d, -k / mj); p[i].addScaledVector(d, (r - l) / 2); p[j].addScaledVector(d, (l - r) / 2); }
+  rate += (push / Math.max(dt, 1e-4) - rate) * 0.02; push = 0; blaze *= Math.exp(-dt * 3);
+  for (let i = 0; i < F; i++) if (life[i] > 0) { life[i] -= dt * 1.5; for (let a = 0; a < 3; a++) { sv[3 * i + a] *= 1 - 1.6 * dt; sparks.at[3 * i + a] += sv[3 * i + a] * dt; } if (life[i] <= 0) sparks.at[3 * i + 1] = -99; }
+});
+const m = new THREE.Matrix4(), o = new V(), tone = new THREE.Color(), one = new V(1, 1, 1), zero = new THREE.Quaternion();
+const PARTS = [[[0, 0.075, 0, 0], [0, -0.075, 0, 0]], [[1, 0.115, 0, 0], [1, -0.115, 0, 0]], [[1, 0, 0, 0], [0, 0.125, 0.097, 0], [0, -0.125, 0.097, 0]]];                               // water is bent: 104.5 degrees
+LAB.frame(() => {
+  let a = 0, b = 0; for (let i = 0; i < MAX; i++) if (alive[i]) for (const [what, x, y, z] of PARTS[kind[i]]) { o.set(x, y, z).applyQuaternion(q[i]).add(p[i]); m.compose(o, zero, one); const glow = 1 + 3.5 * fresh[i]; if (what) { red.setMatrixAt(b, m); red.setColorAt(b++, tone.setRGB(glow, 1 + 1.4 * fresh[i], 1)); } else { white.setMatrixAt(a, m); white.setColorAt(a++, tone.setRGB(glow, 1 + 1.2 * fresh[i], 1)); } }
+  white.count = a; red.count = b; for (const x of [white, red]) { x.instanceMatrix.needsUpdate = true; if (x.instanceColor) x.instanceColor.needsUpdate = true; }
+  for (let i = 0; i < F; i++) if (life[i] > 0) { LAB.heat(sk[i] * (0.4 + 0.6 * life[i]), tone); tone.multiplyScalar(life[i]).toArray(sparks.tint, 3 * i); } sparks.update(); flash.intensity = 34 * blaze;
+});
+//# controls
+LAB.number('Temperature', () => Math.round(kelvin).toLocaleString('en-US') + ' K');
+LAB.number('Water made', () => made + ' of ' + H2 + ' molecules');
+LAB.number('Hits without effect', () => hits.toLocaleString('en-US'));
+LAB.caption('White: hydrogen · red: oxygen · one red with two white: water');
+#end

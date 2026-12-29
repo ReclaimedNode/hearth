@@ -5,7 +5,7 @@
 #   sudo ./deploy/setup.sh keys [--all] [--only ha,google]         type in keys and settings (hidden input)
 #   sudo ./deploy/setup.sh outside [--team NAME --aud TAG | --off] the outside door (Cloudflare Access)
 #   sudo ./deploy/setup.sh app [--name Friday | --off | ...]       the Hearth app: Apple push key, the assistant's name
-#   sudo ./deploy/setup.sh texts --url http://192.168.1.6:4790     Hearth Texts on the Mac (iMessage)
+#   sudo ./deploy/setup.sh texts --url http://192.168.1.60:4790    Hearth Texts on the Mac (iMessage)
 #   sudo ./deploy/setup.sh connection [--show | --remove ID]       an app connection on your own network (God's Eye View ...)
 #   sudo ./deploy/setup.sh family --show | --master NAME | --page-changes on | --add "Name:child" | --rename NAME "New"
 #                                 | --role NAME adult|child | --remove NAME | --house NAME on|off | --app NAME ID on|off

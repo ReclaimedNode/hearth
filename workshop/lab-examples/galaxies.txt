@@ -1,0 +1,82 @@
+#title Two Galaxies Colliding
+#say Two spiral galaxies are falling together, and gravity alone is pulling out these long tails of stars. The stars almost never hit each other. Try a heavier visitor.
+#try heavier visitor | faster | spin it the other way | start again
+#steps the view | two discs of stars | gravity | colours | controls
+#code
+//# the view
+const { scene, camera } = LAB.scene({ camera: [0, 10, 15], look: [0, 0, 0], fov: 42, bloom: 0.55, drift: 0.3, exposure: 1.05, background: '#030409' });
+const rnd = LAB.random(5), V = THREE.Vector3, bell = () => Math.sqrt(-2 * Math.log(1 - rnd() * 0.9999)) * Math.cos(6.2832 * rnd());
+const sky = LAB.glow(2600, { size: 0.5, color: '#6d7a99', brightness: 0.5 });
+for (let i = 0; i < sky.count; i++) { new V(bell(), bell(), bell()).normalize().multiplyScalar(180 + 60 * rnd()).toArray(sky.at, 3 * i); sky.big[i] = 0.3 + 1.6 * Math.pow(rnd(), 6); }
+scene.add(sky.update());
+//# two discs of stars
+const mass = LAB.slider('mass', { label: 'Mass of the visitor', min: 0.2, max: 1.5, value: 0.8, step: 0.05, unit: 'x' });
+const speed = LAB.slider('speed', { label: 'Speed', min: 0.2, max: 3, value: 1, step: 0.1, unit: 'x' });
+const miss = LAB.slider('miss', { label: 'How far they miss', min: 1, max: 7, value: 3.4, step: 0.2, unit: 'x 10,000 ly' });
+const way = LAB.toggle('way', { label: 'Visitor spins the other way', value: false });
+const N = 40000, A = 23000, stars = LAB.glow(N, { size: 0.075, color: '#ffffff', brightness: 0.42 }); scene.add(stars);
+const px = new Float32Array(3 * N), vx = new Float32Array(3 * N), born = new Float32Array(N), kind = new Uint8Array(N);
+const G = 1, M = 26, SOFT = 1.0, HALO = 2.6;                         // one unit is 10,000 light years; most of the mass lies in a wide dark halo
+const c1 = new V(), c2 = new V(), u1 = new V(), u2 = new V(), n1 = new V(0.25, 1, 0.1).normalize(), n2 = new V(-0.75, 0.6, 0.45).normalize();
+const pull = (r, m) => G * m * r / Math.pow(r * r + HALO * HALO, 1.5) * 1.5 + G * m * 0.12 * r / Math.pow(r * r + 0.09, 1.5);
+const e1 = new V(), e2 = new V(), dir = new V(), go = new V();
+let myr = 0, close = 99;
+function start() {
+  const m2 = M * mass.value, d = 15, all = M + m2, rel = Math.sqrt(2 * G * all * 1.55 / d) * 0.96;
+  const x = new V(d, 1.4, -miss.value * 1.35), v = new V(-1, -0.05, 0.1).normalize().multiplyScalar(rel);
+  c1.copy(x).multiplyScalar(-m2 / all); c2.copy(x).multiplyScalar(M / all); u1.copy(v).multiplyScalar(-m2 / all); u2.copy(v).multiplyScalar(M / all);
+  myr = 0; close = 99;
+  for (let i = 0; i < N; i++) {
+    const one = i < A, n = one ? n1 : n2, m = one ? M : m2, size = one ? 1 : 0.75 * Math.pow(mass.value / 0.8, 0.35), bulge = rnd() < 0.16;
+    const r = size * (bulge ? 0.75 * Math.pow(rnd(), 1.4) + 0.03 : 0.45 + 1.25 * -Math.log(1 - rnd() * 0.965)), arm = Math.floor(rnd() * 2) * Math.PI;
+    let a = bulge ? rnd() * 6.2832 : arm + 2.3 * Math.log(r / size + 0.4) + bell() * (rnd() < 0.62 ? 0.3 : 1.7);
+    e1.set(1, 0, 0).cross(n).normalize(); e2.copy(n).cross(e1);
+    dir.copy(e1).multiplyScalar(Math.cos(a)).addScaledVector(e2, Math.sin(a));
+    const high = bell() * (bulge ? 0.22 : 0.05) * size, turn = Math.sqrt(r * pull(r, m)) * (one || !way.value ? 1 : -1);
+    go.copy(n).cross(dir).multiplyScalar(-turn).addScaledVector(dir, bell() * 0.06 * Math.abs(turn)).addScaledVector(n, bell() * 0.05 * Math.abs(turn));
+    const c = one ? c1 : c2, u = one ? u1 : u2;
+    for (let k = 0; k < 3; k++) { px[3 * i + k] = c.getComponent(k) + dir.getComponent(k) * r + n.getComponent(k) * high; vx[3 * i + k] = u.getComponent(k) + go.getComponent(k); }
+    born[i] = r / size; kind[i] = bulge ? 0 : rnd() < 0.035 ? 2 : 1; stars.big[i] = kind[i] === 2 ? 2.1 + rnd() : 0.45 + 0.8 * rnd();
+  }
+}
+start();
+//# gravity
+const gap = new V(), drag = new V(), q1 = new Float32Array(3), q2 = new Float32Array(3);
+LAB.step((dt0) => {
+  const dt = dt0 * 0.55 * speed.value, m2 = M * mass.value;
+  gap.copy(c2).sub(c1); const r = Math.max(gap.length(), 0.05), f = pull(r, 1);
+  u1.addScaledVector(gap, dt * f * m2 / r); u2.addScaledVector(gap, -dt * f * M / r);
+  drag.copy(u2).sub(u1); const rub = 0.55 * Math.exp(-r / 3.2) * dt;            // the halos brake each other: that is why galaxies merge
+  u1.addScaledVector(drag, rub * m2 / (M + m2)); u2.addScaledVector(drag, -rub * M / (M + m2));
+  c1.addScaledVector(u1, dt); c2.addScaledVector(u2, dt); c1.toArray(q1); c2.toArray(q2); close = Math.min(close, r);
+  const H = HALO * HALO, a1 = G * M * 1.5, b1 = G * M * 0.12, a2 = G * m2 * 1.5, b2 = G * m2 * 0.12;
+  for (let i = 0, j = 0; i < N; i++, j += 3) {
+    const x = px[j], y = px[j + 1], z = px[j + 2];
+    let dx = q1[0] - x, dy = q1[1] - y, dz = q1[2] - z, s = dx * dx + dy * dy + dz * dz, t = s + H, w = s + 0.09, g = a1 / (t * Math.sqrt(t)) + b1 / (w * Math.sqrt(w));
+    let ax = dx * g, ay = dy * g, az = dz * g;
+    dx = q2[0] - x; dy = q2[1] - y; dz = q2[2] - z; s = dx * dx + dy * dy + dz * dz; t = s + H; w = s + 0.09; g = a2 / (t * Math.sqrt(t)) + b2 / (w * Math.sqrt(w));
+    ax += dx * g; ay += dy * g; az += dz * g;
+    vx[j] += ax * dt; vx[j + 1] += ay * dt; vx[j + 2] += az * dt; px[j] += vx[j] * dt; px[j + 1] += vx[j + 1] * dt; px[j + 2] += vx[j + 2] * dt;
+  }
+  myr += dt * 47;
+  if (myr > 1500) start();
+});
+//# colours
+LAB.frame(() => {
+  stars.at.set(px); const burst = LAB.clamp(2.2 - gap.length() * 0.3, 0, 1);                // gas is squeezed when they pass: new blue and pink stars light up
+  for (let i = 0; i < N; i++) {
+    const k = LAB.clamp(born[i] / 2.4, 0, 1), one = i < A; let r, g, b;
+    if (kind[i] === 0) { r = 0.95; g = 0.72; b = 0.42; } else if (kind[i] === 2) { const p = 0.55 + 1.1 * burst; r = 1.0 * p; g = 0.36 * p; b = 0.6 * p; }
+    else { r = 0.62 - 0.34 * k; g = 0.52 - 0.06 * k + 0.1 * burst * k; b = 0.46 + 0.5 * k + 0.3 * burst * k; }
+    if (!one) { r *= 1.12; b *= 0.86; }
+    stars.tint[3 * i] = r * 0.62; stars.tint[3 * i + 1] = g * 0.62; stars.tint[3 * i + 2] = b * 0.62;
+  }
+  stars.update();
+});
+//# controls
+LAB.button('again', { label: 'Start again' }, start);
+LAB.number('Time', () => myr.toFixed(0) + ' million years');
+LAB.number('Distance of the cores', () => (gap.length() * 10000).toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' light years');
+LAB.number('Speed of the visitor', () => (u2.distanceTo(u1) * 208).toFixed(0) + ' km/s');
+LAB.caption('Each point stands for about two million suns');
+#end

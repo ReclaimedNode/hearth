@@ -31,7 +31,7 @@ async function openMenu() {
   const { bottom, right, width } = chip.getBoundingClientRect(), all = shelf.shelf?.length ? shelf.shelf : (shelf.brains || []).map((name) => ({ name, label: name }));
   closeMenu();
   menu = el("div", { id: "j-brain-menu", style: { top: `${Math.round(bottom + 6)}px`, right: `${Math.round(innerWidth - right)}px`, minWidth: `${Math.max(180, Math.round(width))}px` } },
-    ...all.map(({ name, label }) => el("button", { type: "button", className: name === shelf.brain ? "on" : "", textContent: `${name === shelf.brain ? "●" : "○"} ${label}${label === name ? "" : `  (${name})`}`,
+    ...all.map(({ name, label, cloud }) => el("button", { type: "button", className: name === shelf.brain ? "on" : "", textContent: `${name === shelf.brain ? "●" : "○"} ${label}${label === name ? "" : `  (${name})`}${cloud === undefined ? "" : cloud ? " · cloud, paid" : " · local"}`,
       onclick: () => { closeMenu(); if (name !== shelf.brain) useBrain(name); } })));
   document.body.append(menu);
   for (const what of ["click", "keydown"]) addEventListener(what, closeMenu, true);

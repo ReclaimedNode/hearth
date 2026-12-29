@@ -3,7 +3,7 @@
 #
 #   sudo ./deploy/install.sh                       core install (Python standard library only)
 #   sudo ./deploy/install.sh --with-chromium       + Chromium, so preflight can run its live browser checks
-#   sudo ./deploy/install.sh --with-local-ears     + faster-whisper on this VM's CPU (otherwise OFFICE-MAC hears)
+#   sudo ./deploy/install.sh --with-local-ears     + faster-whisper on this VM's CPU (otherwise a speech server hears)
 #   sudo ./deploy/install.sh --with-local-voice    + Kokoro speaking on this VM's CPU (/opt/hearth-local; no speech server)
 #                                                  (an interactive install asks once, with listening; --no-questions never asks)
 #   sudo ./deploy/install.sh --unattended          never waits for the keyboard: asks nothing, and anything that would still
@@ -17,6 +17,7 @@
 #   sudo ./deploy/install.sh --with-builders       + git, Node/npm and OpenCode (missions + the Builder), REA (website teardowns)
 #   sudo ./deploy/install.sh --vendor              + the 3D libraries for the main page and the Workshop's stage (npm, exact versions, verified; setup_vendor.py)
 #   sudo ./deploy/install.sh --with-studio         + the Studio: videos from one sentence (ffmpeg, a few fonts; npm: hyperframes + gsap, pinned; setup_video.py)
+#   sudo ./deploy/install.sh --with-sculta         + Sculta, a modelling engine for parts to print (npm: sculta-3d, pinned, sha512; GPL-3.0-or-later, in its own folder; setup_sculta.py)
 #   sudo ./deploy/install.sh --family "Sam:adult,Riley:adult,Casey:child"   one sign-in, a private Hearth each
 #                                                  --family-db sqlite|here|existing: where the family's data lives when
 #                                                  config.json has no Postgres (asked once if not given; sqlite = files here,
@@ -58,7 +59,7 @@ set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PREFIX="${PREFIX:-/opt/knowledge-galaxy}"
-WITH_CHROMIUM=0; WITH_EARS=0; WITH_VOICE=0; QUESTIONS=1; DISCOVERY=1; SIGNED=0; REPLACE_SIGNERS=0; WITH_SEARCH=0; REACH=""; FIREWALL=0; MODEL=0; SYSTEMD=1; WITH_BUILDERS=0; KEYS=0; KEYS_ONLY=""; OUTSIDE=0; APP=0; OUTSIDE_TOKEN=0; WITH_FFMPEG=1; WITH_VENDOR=0; WITH_STUDIO=0
+WITH_CHROMIUM=0; WITH_EARS=0; WITH_VOICE=0; QUESTIONS=1; DISCOVERY=1; SIGNED=0; REPLACE_SIGNERS=0; WITH_SEARCH=0; REACH=""; FIREWALL=0; MODEL=0; SYSTEMD=1; WITH_BUILDERS=0; KEYS=0; KEYS_ONLY=""; OUTSIDE=0; APP=0; OUTSIDE_TOKEN=0; WITH_FFMPEG=1; WITH_VENDOR=0; WITH_STUDIO=0; WITH_SCULTA=0
 SELF_UPDATE=""; UNATTENDED=0; PLAIN=0; UI=0
 FAMILY=""; FAMILY_NAME=""; FAMILY_CODES=""; FAMILY_DB=""
 NPMPLUS_IP="${NPMPLUS_IP:-}"; LAN_CIDR="${LAN_CIDR:-}"      # --firewall: found from this machine's own address when not given
@@ -78,6 +79,7 @@ while [ $# -gt 0 ]; do
     --with-builders) WITH_BUILDERS=1; WITH_VENDOR=1 ;;
     --vendor) WITH_VENDOR=1 ;;
     --with-studio) WITH_STUDIO=1 ;;
+    --with-sculta) WITH_SCULTA=1 ;;
     --model) MODEL=1 ;;
     --keys) KEYS=1 ;;
     --keys-all) KEYS=2 ;;
@@ -386,6 +388,11 @@ if [ "$SYSTEMD" = 1 ] && command -v npm >/dev/null; then
     say "$pkg: $have is here, this release needs $want: updating it from the npm registry (no install scripts)"
     as_svc "$PY" "$PREFIX/$setup" || echo "$pkg was not updated (that feature stays off until it is: sudo ./deploy/install.sh --with-builders --with-studio)"
   done
+fi
+
+if [ "$WITH_SCULTA" = 1 ] || { [ -d /opt/hearth-sculta ] && ! JARVIS_CONFIG="$PREFIX/config.json" "$PY" -B "$SRC/setup_sculta.py" --check >/dev/null 2>&1; }; then
+  say "Sculta: the modelling engine"
+  JARVIS_CONFIG="$PREFIX/config.json" "$PY" -B "$SRC/setup_sculta.py" || echo "Sculta is not installed"
 fi
 
 if [ "$WITH_BUILDERS" = 1 ] && command -v apt-get >/dev/null; then

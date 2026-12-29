@@ -28,13 +28,16 @@ import re
 import shutil
 import sys
 import threading
+import time
 import urllib.parse
 import zipfile
 
 import brainstream
 import stage_brain
 import stage_build
+import ready_link
 import stage_page
+import sealed
 import stage_photo
 import stage_shelf
 import tools
@@ -45,7 +48,7 @@ STAGE_DIR = os.path.join(ROOT, "workshop")
 STAGE_BUNDLE = os.path.join(ROOT, "viewer", "vendor", "esm", "workshop-stage.js")
 KIT_FILES = ("kit-core.js", "kit-mat.js", "kit-make.js")       # as in setup_vendor.py, which bundles them in this order
 # What the browser lets the stage's page do. It draws, it can lock the pointer, and it can reach nothing: whatever a model writes stays in there.
-STAGE_POLICY = "; ".join(("default-src 'none'", "script-src 'unsafe-inline' 'unsafe-eval'", "style-src 'unsafe-inline'", "img-src data: blob:", "media-src data: blob:", "connect-src 'none'",
+STAGE_POLICY = "; ".join(("default-src 'none'", "script-src 'unsafe-eval'", "style-src 'unsafe-inline'", "img-src data: blob:", "media-src data: blob:", "connect-src 'none'",
                           "frame-ancestors 'self'", "sandbox allow-scripts allow-pointer-lock"))
 _STALE = {"key": None, "stale": False}
 BODY_LIMITS = {"/fable/": 48 * 1024 * 1024}         # pictures for the bench, a snapshot for the photo step, STL files
@@ -313,13 +316,17 @@ def _get(handler, seg, q):
         handler._json({"ok": ready(cfg), "problem": problem(), "model": (b or {}).get("model"), "brain": n, "brain_label": (b or {}).get("label") or n, "local": bool(b) and not brainstream.is_cloud(b),
                        "photos": bool(stage_photo.key()), "latest": stage_shelf.newest(), "worlds": len(stage_build.ALL)})
     elif seg == ["shelf"]:
-        handler._json({"builds": stage_shelf.everything()})
+        busy = stage_build.at_work()
+        new = {b.id for b in busy if b.status == "building"}               # saved part by part, but not a finished one yet
+        handler._json({"builds": [d for d in stage_shelf.everything() if d["id"] not in new], "doing": [{**b.summary(), "secs": round(time.time() - b.began)} for b in busy]
+                       + [{"id": p.id, "kind": "page", "title": "A web page", "status": p.status} for p in list(stage_page.PAGES.values()) if p.status == "building" and not p.stop]})
     elif seg == ["latest"]:
         build = stage_build.find(stage_shelf.newest(q.get("kind")))
         handler._json(build.summary() if build else {"error": "I haven't built anything yet, sir."})
     elif what == "w" and len(seg) == 2:
         if stage_ready():
-            _send_page(handler, world_page(), STAGE_POLICY)
+            page = world_page()
+            _send_page(handler, page, sealed.policy(STAGE_POLICY, page))
         else:
             handler.send_html(503, "<!doctype html><meta charset=utf-8><body style='background:#0b0d10;color:#a9b0b6;font:16px system-ui;padding:40px'>"
                               + ("The workshop's stage on the server is from an older release. Run once: sudo ./deploy/install.sh --vendor"
@@ -329,11 +336,19 @@ def _get(handler, seg, q):
         _send_page(handler, stage_page.SHELL, stage_page.SHELL_POLICY)
     elif what == "p" and len(seg) == 2:                      # ... and when it is done
         html = stage_page.finished(build_id)
-        _send_page(handler, html, stage_page.SHELL_POLICY) if html is not None else handler._json({"error": "There is no such page."}, 404)
+        _send_page(handler, sealed.guarded(html), stage_page.SHELL_POLICY) if html is not None else handler._json({"error": "There is no such page."}, 404)
+    elif what in ("world", "page") and len(seg) == 2:        # the small card of one that is being made (viewer/v8/tray.js)
+        build = stage_build.find(build_id) if what == "world" else None
+        if build:
+            ready_link.looking(build)
+        d = {"id": build.id, "title": build.title or build.brief[:60], "status": "writing" if build.status in ("building", "editing", "looking") else build.status, "message": build.message, "secs": round(time.time() - build.began)} if build else stage_page.brief(build_id) if what == "page" else None
+        handler._json(d) if d else handler._json(NO_BUILD, 404)
     elif what == "page" and seg[2:] == ["poll"]:
-        handler._json(stage_page.news(build_id, _number(q.get("after"))))
+        handler._json(stage_page.news(build_id, _number(q.get("after")), _number(q.get("turn")) or 1))
     elif what == "world" and seg[2:] == ["poll"]:
         build = stage_build.find(build_id)
+        if build:
+            ready_link.looking(build)
         handler._json(build.news(_number(q.get("after")), q.get("sk")) if build else NO_BUILD)
     elif what == "world" and seg[2:] == ["shot"]:
         _send_picture(handler, stage_shelf.small_picture(build_id))
@@ -368,7 +383,7 @@ def _about(build, what, p):
         return stage_photo.start(build, stage_shelf.unb64(p.get("image")), bool(p.get("apart")))
     if what == "render-save":
         return save_render(build)
-    if what == "cancel":
+    if what in ("cancel", "stop"):
         build.stop = True
         return {"ok": True}
     if what in ("shot", "thumb"):
@@ -410,6 +425,11 @@ def _post(handler, seg, p):
             handler._json(answer if answer.get("reopen") else {**build.summary(), **answer})
     elif seg[0] == "bench" and seg[2:] == ["feed"]:
         handler._json(stage_build.lay_on(seg[1], picture(), p.get("said"), p.get("source")))
+    elif seg[0] == "page" and seg[2:] == ["stop"]:
+        page = stage_page.PAGES.get(seg[1])
+        if page:
+            page.stop = True
+        handler._json({"ok": bool(page)})
     elif seg == ["page"]:
         page, err = stage_page.rebuild(picture(), p.get("hint"), **who)
         handler._json({"error": err} if err else page)
@@ -433,8 +453,9 @@ def handle(handler, method, raw_path, payload):
     p = dict(payload or {})
     if method == "POST":
         cfg = CTX["cfg"] or {}
-        if "workshop" in (tools.limits(cfg).get("deny_groups") or []):
-            handler._json({"error": "The workshop isn't switched on for you."})
+        off = tools.switched_off(cfg, "workshop", what=str(p.get("brief") or "")[:100] if seg[1:] == ["world"] else "the workbench" if seg[1:] == ["bench"] else None)
+        if off:
+            handler._json({"error": off})
             return True
         if len(seg) == 4 and seg[1] == "world" and seg[3] == "render" and not stage_brain.may_spend(cfg):
             handler._json({"error": "A grown-up has to do that one: the photo step costs money."})

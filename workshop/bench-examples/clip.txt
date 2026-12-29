@@ -1,0 +1,18 @@
+#name Cable Clip
+#say A clip for five cables that sticks to the edge of a desk. The openings are narrower than the cables, so they snap in.
+#try for three cables | thicker cables | more room between them
+#code
+units("mm")
+n = 5           # Cables
+cable = 5       # Thickness of a cable
+step = 13       # Distance
+long = n * step + 6
+
+_hole = cyl(cable / 2 + 0.2, 40, segs=32, axis="x")
+_way = box(40, cable * 0.72, 12)
+_y = [(i - (n - 1) / 2) * step for i in range(n)]
+clip = box(16, long, 11, z0=0) | bevel(vertical, 4, segs=5) | bevel(top_rim, 1.5, segs=3)
+  | cut(_hole, at=[(0, y, 6.4) for y in _y])
+  | cut(_way, at=[(0, y, 12.6) for y in _y])
+  | mat("clip", color=(0.45, 0.40, 0.70), roughness=0.55)
+#end

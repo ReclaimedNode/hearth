@@ -12,8 +12,7 @@
 {
   "imports": {
     "three": "/vendor/esm/three/build/three.module.js",
-    "three/webgpu": "/vendor/esm/three/build/three.webgpu.js",
-    "three/tsl": "/vendor/esm/three/build/three.tsl.js",
+    "three/webgpu": "/v8/no-webgpu.js",
     "three/addons/": "/vendor/esm/three/examples/jsm/",
     "three/examples/jsm/": "/vendor/esm/three/examples/jsm/",
     "3d-force-graph": "/vendor/esm/3d-force-graph.mjs",
@@ -21,6 +20,21 @@
   }
 }
 </script>
+<!-- asked for at once: otherwise the browser finds them one after the other, four rounds deep -->
+<link rel="modulepreload" href="/vendor/esm/three/build/three.core.js">
+<link rel="modulepreload" href="/vendor/esm/three/build/three.module.js">
+<link rel="modulepreload" href="/vendor/esm/3d-force-graph.mjs">
+<link rel="modulepreload" href="/vendor/esm/three/examples/jsm/controls/DragControls.js">
+<link rel="modulepreload" href="/vendor/esm/three/examples/jsm/controls/TrackballControls.js">
+<link rel="modulepreload" href="/vendor/esm/three/examples/jsm/controls/ArcballControls.js">
+<link rel="modulepreload" href="/vendor/esm/three/examples/jsm/controls/FlyControls.js">
+<link rel="modulepreload" href="/vendor/esm/three/examples/jsm/controls/OrbitControls.js">
+<link rel="modulepreload" href="/vendor/esm/three/examples/jsm/postprocessing/EffectComposer.js">
+<link rel="modulepreload" href="/vendor/esm/three/examples/jsm/postprocessing/RenderPass.js">
+<link rel="modulepreload" href="/vendor/esm/three/examples/jsm/postprocessing/ShaderPass.js">
+<link rel="modulepreload" href="/vendor/esm/three/examples/jsm/postprocessing/MaskPass.js">
+<link rel="modulepreload" href="/vendor/esm/three/examples/jsm/postprocessing/Pass.js">
+<link rel="modulepreload" href="/vendor/esm/three/examples/jsm/shaders/CopyShader.js">
 </head>
 <body>
 <div id="g"></div>
@@ -94,6 +108,10 @@
 <script type="module" src="/v8/reflex.js"></script>
 <script type="module" src="/v8/teardown.js"></script>
 <script type="module" src="/v8/fable.js"></script>
+<script type="module" src="/v8/lab.js"></script>
+<script type="module" src="/v8/bench.js"></script>
+<script type="module" src="/v8/film.js"></script>
+<script type="module" src="/v8/exam.js"></script>
 <!-- the person, the microphone switch, the panels -->
 <script src="/v8/bridge.js"></script>
 <script src="/panels.js"></script>

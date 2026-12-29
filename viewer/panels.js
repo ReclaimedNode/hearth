@@ -77,10 +77,11 @@
   document.body.appendChild(frame);
   const chips = document.querySelector("header .who");
 
+  let soon = 0;                                       // the panels sign in one after the other: they are asked once, together
   function close() {
     clearInterval(timer); timer = 0;
     if (typeof cleanup === "function") try { cleanup(); } catch (e) { /* ignore */ }
-    cleanup = null; open = null;
+    cleanup = null; open = null; clearTimeout(soon); soon = setTimeout(badges, 1000);
     frame.classList.remove("show");
     document.querySelectorAll(".pchip").forEach((c) => c.setAttribute("aria-pressed", "false"));
   }
@@ -118,7 +119,7 @@
       } catch (e) { /* offline */ }
     }
   }
-  setInterval(() => { if (!document.hidden) badges(); }, 20000);
+  setInterval(() => { if (!document.hidden) badges(); }, 300000);
 
   window.JarvisPanels = {
     register(p) {
@@ -127,7 +128,7 @@
       if (chips) chips.insertBefore(p.chip, chips.firstChild);
       PANELS[p.id] = p;
       if (p.words) J.voiceRoutes.unshift({ name: "panel-" + p.id, pattern: p.words, handler: async () => { show(p.id); return { answer: p.say || `Here are your ${p.label.toLowerCase()}, sir.` }; } });
-      setTimeout(badges, 1500);
+      clearTimeout(soon); soon = setTimeout(badges, 1500);
     },
     show, close, api,
   };

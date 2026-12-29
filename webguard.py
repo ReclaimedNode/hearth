@@ -163,6 +163,7 @@ class Guard:
 
     def take_body(self, n):
         """Exactly n bytes of this request's body, or None when they did not all come in time."""
+        self._took = self.headers                # this request's body was read: the next request begins where it should
         self.server.expect(self.connection, BODY_WITHIN + n / BODY_RATE)
         try:
             raw = self.rfile.read(n) if n > 0 else b""

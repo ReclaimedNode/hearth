@@ -1,0 +1,69 @@
+#title Lightning Strike
+#say This is one strike in slow motion. A faint leader feels its way down in steps, and when it touches the ground the bright return stroke races back up. Press strike again for another.
+#try strike again | more branches | slower | more rain
+#steps the storm | the leader | the return stroke | rain | controls
+#code
+//# the storm
+const { scene } = LAB.scene({ camera: [0, 3.2, 14], look: [0, 4.2, 0], fov: 46, bloom: 0.75, drift: 0.2, background: '#04060b' });
+LAB.light('night', { size: 12, strength: 0.35 }); LAB.ground({ color: '#15181c', rough: 0.35, size: 34, gloss: 0.35 });
+const rnd = LAB.random(21), V = THREE.Vector3, TOP = 8.6;
+const flash = new THREE.PointLight('#bcd2ff', 0, 70, 1.1), low = new THREE.PointLight('#cfe0ff', 0, 30, 1.4); scene.add(flash, low);
+const trees = new THREE.InstancedMesh(new THREE.ConeGeometry(0.17, 1, 9), new THREE.MeshStandardMaterial({ color: '#0c120f', roughness: 1 }), 260), put = new THREE.Object3D();
+for (let i = 0; i < 260; i++) { const a = Math.PI + rnd() * Math.PI, r = 7 + 14 * rnd(), h = 0.35 + 0.8 * rnd(); put.position.set(Math.cos(a) * r, h / 2 - 0.1, Math.sin(a) * r * 0.9 - 3); put.scale.set(0.8 + rnd(), h, 0.8 + rnd()); put.updateMatrix(); trees.setMatrixAt(i, put.matrix); }
+scene.add(trees);
+const C = 9000, cloud = LAB.glow(C, { size: 1.5, color: '#5d6c88', brightness: 0.05 }), cx = new Float32Array(C), cz = new Float32Array(C); scene.add(cloud);
+for (let i = 0; i < C; i++) { cx[i] = (rnd() - 0.5) * 34; cz[i] = (rnd() - 0.5) * 20 - 2; const n = LAB.noise(cx[i] * 0.35, cz[i] * 0.35, 1); cloud.at.set([cx[i], TOP + 0.3 + 2.6 * n * rnd() + 0.9 * (n - 0.5), cz[i]], 3 * i); cloud.big[i] = 0.5 + 1.1 * rnd(); }
+//# the leader
+const branches = LAB.slider('branches', { label: 'Branches', min: 0, max: 1, value: 0.55, step: 0.05 });
+const slow = LAB.slider('slow', { label: 'Slow motion', min: 20, max: 200, value: 70, step: 10, unit: 'x slower' });
+const drops = LAB.slider('rain', { label: 'Rain', min: 0, max: 1, value: 0.6, step: 0.05 });
+const N = 15000, bolt = LAB.glow(N, { size: 0.1, color: '#cfdcff', brightness: 1 }); scene.add(bolt);
+const born = new Float32Array(N), main = new Uint8Array(N), high = new Float32Array(N); let used = 0, end = 1, foot = new V(), p = new V(), q = new V();
+// The air breaks down in steps of about 50 m. Every step goes mostly down and a little anywhere; now and then a second arm sets out and dies away.
+function grow(from, when, depth, life) {
+  const at = from.clone(), way = new V((rnd() - 0.5) * (depth ? 1.8 : 0.5), -1, (rnd() - 0.5) * (depth ? 1.2 : 0.4)); let t = when;
+  while (at.y > 0.02 && life > 0 && used < N - 40) {
+    way.x += (rnd() - 0.5) * 1.5; way.z += (rnd() - 0.5) * 1.1; way.y = -0.75 - 0.6 * rnd(); way.x *= 0.72; way.z *= 0.72; p.copy(at); q.copy(way).normalize().multiplyScalar(0.16 + 0.2 * rnd()).add(at); if (q.y < 0) q.y = 0;
+    for (let s = 0; s < 9 && used < N; s++) { const f = s / 9; bolt.at.set([p.x + (q.x - p.x) * f, p.y + (q.y - p.y) * f, p.z + (q.z - p.z) * f], 3 * used); born[used] = t + f * 0.012; main[used] = depth ? 0 : 1; high[used] = p.y + (q.y - p.y) * f; bolt.big[used] = depth ? 0.55 : 1; used++; }
+    at.copy(q); t += 0.012; life -= depth ? 0.045 + 0.05 * rnd() : 0;
+    if (depth < 3 && rnd() < 0.21 * branches.value * (depth ? 0.6 : 1)) grow(at, t, depth + 1, 0.5 + 0.7 * rnd());
+  }
+  if (!depth) { end = t; foot.copy(at); }
+}
+//# the return stroke
+let clock = 0, strokes = [], glow = 0, amps = 30, count = 0;
+function strike() {
+  used = 0; bolt.big.fill(0); grow(new V((rnd() - 0.5) * 5, TOP + 0.4, (rnd() - 0.5) * 3), 0, 0, 1); clock = 0; amps = 12 + 60 * rnd() * rnd(); count++;
+  strokes = [end]; const more = Math.floor(rnd() * 4); for (let i = 0; i < more; i++) strokes.push(strokes[i] + 0.16 + 0.16 * rnd());          // most flashes are three or four strokes down the same channel: it flickers
+  flash.position.set(foot.x * 0.5, TOP - 0.6, foot.z + 1.5); low.position.set(foot.x, 0.7, foot.z + 0.4);
+}
+strike(); LAB.button('again', { label: 'Strike again' }, strike);
+LAB.step((dt) => { clock += dt * 42 / slow.value; if (clock > end + 2.6) strike(); });
+//# rain
+const R = 9000, rain = LAB.glow(R, { size: 0.028, color: '#9db4d8', brightness: 0.5 }), rx = new Float32Array(R), ry = new Float32Array(R), rz = new Float32Array(R); scene.add(rain);
+for (let i = 0; i < R; i++) { rx[i] = (rnd() - 0.5) * 22; ry[i] = rnd() * TOP; rz[i] = (rnd() - 0.6) * 18; }
+const c = new THREE.Color();
+LAB.frame((t, dt) => {
+  glow = 0; let last = -9; for (const s of strokes) if (clock >= s) { glow = Math.exp(-(clock - s) * 6) * (s === end ? 1 : 0.7); last = s; }
+  const hot = 6000 + 24000 * glow;                                                                 // the channel is five times hotter than the face of the sun
+  LAB.heat(hot, c);
+  for (let i = 0; i < used; i++) {
+    const age = clock - born[i]; let b = age < 0 ? 0 : 0.07 + 0.95 * Math.exp(-age * 26);           // the leader: only its tip is bright
+    if (last > 0) { const up = high[i] / TOP * 0.03; b = clock - last > up ? glow * (main[i] ? 3.2 : 1.9) + 0.25 * Math.exp(-(clock - end) * 1.6) * (main[i] ? 1 : 0.4) : b * 0.4; }
+    bolt.tint[3 * i] = (0.75 * c.r + 0.1) * b; bolt.tint[3 * i + 1] = (0.8 * c.g + 0.05) * b; bolt.tint[3 * i + 2] = (c.b + 0.15) * b;
+  }
+  for (let i = used; i < N; i++) if (bolt.at[3 * i + 1] > -90) bolt.at[3 * i + 1] = -99;
+  bolt.update(); flash.intensity = 420 * glow; low.intensity = 60 * glow;
+  const inside = last < 0 ? 0.1 * Math.max(0, LAB.noise(t * 9, 2) - 0.45) : glow;
+  for (let i = 0; i < C; i++) { const d = Math.hypot(cx[i] - flash.position.x, cz[i] - flash.position.z), b = 0.5 + 5.5 * inside * Math.exp(-d * 0.24); cloud.tint[3 * i] = 0.33 * b; cloud.tint[3 * i + 1] = 0.39 * b; cloud.tint[3 * i + 2] = 0.55 * b; }
+  cloud.update();
+  for (let i = 0; i < R; i++) { ry[i] -= dt * 6 * 70 / slow.value; if (ry[i] < 0) ry[i] += TOP; const b = i < R * drops.value ? 0.14 + 1.6 * glow : 0; rain.at.set([rx[i] + 0.1 * ry[i], ry[i], rz[i]], 3 * i); rain.tint.set([0.55 * b, 0.66 * b, 0.85 * b], 3 * i); }
+  rain.update();
+});
+//# controls
+LAB.number('What is happening', () => clock < end ? 'The leader comes down' : glow > 0.25 ? 'Return stroke' : 'The channel cools');
+LAB.number('Current', () => (clock < end ? 0.2 : amps * glow).toFixed(1) + ' thousand amperes');
+LAB.number('Channel', () => (clock < end ? 'about 10,000' : Math.round(6000 + 24000 * glow).toLocaleString('en-US')) + ' °C');
+LAB.number('Strikes', () => count);
+LAB.caption('In real time all of this takes less than half a second');
+#end

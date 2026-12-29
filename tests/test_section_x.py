@@ -42,7 +42,7 @@ class FakeDB:
     """The tables the brain shelf uses, answering the exact SQL the code sends (anything else is a test failure)."""
 
     def __init__(self):
-        self.t = {"family_brains": {}, "family_brain_access": {}, "family_member_brains": {}}
+        self.t = {"family_brains": {}, "family_brain_access": {}, "family_member_brains": {}, "family_money": {}}
         self.unknown = []
 
     def close(self):
@@ -62,6 +62,8 @@ class FakeDB:
             self.t["family_brain_access"][p[0]] = p[1]
         elif s.startswith("insert into family_member_brains "):
             self.t["family_member_brains"][p[0]] = p[1]
+        elif s.startswith("insert into family_money "):
+            self.t["family_money"][(p[0], p[1])] = max(float(p[2]), self.t["family_money"].get((p[0], p[1]), 0))
         elif s.startswith("delete from "):
             tbl = s.split()[2]
             self.t.get(tbl, {}).pop(p[0], None)
@@ -72,6 +74,8 @@ class FakeDB:
         s = " ".join(sql.split())
         if s.startswith("select name, data from family_brains"):
             return [(n, r["data"]) for n, r in sorted(self.t["family_brains"].items(), key=lambda x: (x[1]["position"], x[0]))]
+        if s.startswith("select member, dollars from family_money"):
+            return [(k[0], v) for k, v in self.t["family_money"].items() if k[1] == params[0]]
         self.unknown.append(s)
         return []
 
@@ -259,6 +263,63 @@ check("a brain nobody starts on can be removed; it leaves everyone's copy", r[0]
       "fable" not in BS.unseal(SECRETS["sam"], DB.t["family_member_brains"]["sam"], "member:sam")["brains"])
 check("someone added later: the family default is the master's to set",
       call("sam", "/frontdoor/api/brains/access", {"member": "*", "default": "claude"})[0] == 200 and st.brain_access("*") == {"default": "claude"})
+# 2.5.0: what paid brains may cost in a month
+def own(mid, body):
+    f = Fake(door_cfg(), st, "POST", body)
+    f.own_copy = lambda: FD.member(door_cfg(), mid) if mid else None
+    return FD.Door.money_api(f)
+
+
+now = FD.money.month()
+check("a master sets the most that a month may cost, for all and for one",
+      call("sam", "/frontdoor/api/brains/money", {"member": "*", "limit": "$20"})[0] == 200 and call("sam", "/frontdoor/api/brains/money", {"member": "riley", "limit": "5"})[0] == 200
+      and st.brain_access("*") == {"default": "claude", "money": {"*": 20.0, "riley": 5.0}}, st.brain_access("*"))
+check("nobody else does, and nonsense isn't taken", call("riley", "/frontdoor/api/brains/money", {"member": "riley", "limit": "500"})[0] == 403 and
+      call("sam", "/frontdoor/api/brains/money", {"limit": "lots"})[0] == 400 and call("sam", "/frontdoor/api/brains/money", {"member": "zoe", "limit": "1"})[0] == 404)
+own("sam", {"month": now, "spent": 3.5})
+r = own("riley", {"month": now, "spent": 1.25})
+check("a person's own copy says what it spent, and hears the limits and what the others spent", r == (200, {"limit": 20.0, "my_limit": 5.0, "mine": 1.25, "others": 3.5}), r)
+own("riley", {"month": now, "spent": .5})
+check("a count never goes down, and another month is another count", st.spent(now) == {"sam": 3.5, "riley": 1.25} and st.spent("2020-01") == {})
+check("a stranger hears nothing, and only a number is taken", own(None, {"month": now, "spent": 1})[0] == 403 and own("sam", {"month": "x", "spent": 1})[0] == 400 and own("sam", {"month": now, "spent": "1"})[0] == 400 and own("sam", {"month": now, "spent": -1})[0] == 400)
+check("the Settings page shows both", call("sam", "/frontdoor/api/brains")[1]["money"] == {"month": now, "limits": {"*": 20.0, "riley": 5.0}, "spent": {"sam": 3.5, "riley": 1.25}})
+check("an empty box takes a limit away; the family's default stays", call("sam", "/frontdoor/api/brains/money", {"member": "*", "limit": ""})[0] == 200 and call("sam", "/frontdoor/api/brains/money", {"member": "riley", "limit": ""})[0] == 200
+      and st.brain_access("*") == {"default": "claude"})
+r = call("sam", "/frontdoor/api/brains/save", {**{k: v for k, v in st.shelf()["gemma"].items() if k != "api_key"}, "name": "gemma", "making_temperature": "1,0", "making_effort": "0"})
+g = st.shelf()["gemma"]
+check("temperature and effort belong to a brain, also a 0", r[0] == 200 and g["making_temperature"] == 1.0 and g["making_effort"] == 0 and BS.mark(g) != BS.mark({k: v for k, v in g.items() if k != "making_effort"}), g)
+check("and nonsense is not taken", call("sam", "/frontdoor/api/brains/save", {**g, "name": "gemma", "making_temperature": "hot"})[0] == 400 and call("sam", "/frontdoor/api/brains/save", {**g, "name": "gemma", "making_effort": 200})[0] == 400)
+r = call("sam", "/frontdoor/api/brains/save", {**{k: v for k, v in g.items() if k != "api_key"}, "name": "gemma", "where": "cloud"})
+check("a master can say that a brain is in the cloud, and take it back", st.shelf()["gemma"]["where"] == "cloud" and
+      call("sam", "/frontdoor/api/brains/save", {**{k: v for k, v in g.items() if k != "api_key"}, "name": "gemma", "where": ""})[0] == 200 and "where" not in st.shelf()["gemma"], r)
+r = call("sam", "/frontdoor/api/brains/save", {**{k: v for k, v in st.shelf()["gemma"].items() if k != "api_key"}, "name": "gemma", "making_effort": "High"})
+check("the effort may be a word", r[0] == 200 and st.shelf()["gemma"]["making_effort"] == "high", r)
+import ast  # noqa: E402
+import family_setup  # noqa: E402
+here = {n.name for f in family_setup.DOOR_FILES for x in ast.parse(open(os.path.join(SRC, f), encoding="utf-8").read()).body if isinstance(x, ast.Import) for n in x.names if os.path.isfile(os.path.join(SRC, n.name + ".py"))}
+check("the front door gets every file it needs, also those its own files need", not {n + ".py" for n in here} - set(family_setup.DOOR_FILES), here)
+# 2.5.0: how good a brain is at each job, and which brain does which job
+marks = lambda who, **jobs: {"mark": BS.mark(st.shelf()[who]), "at": 5, "whole": True, "model": "m", "jobs": {k: {"grade": v, "detail": "seen"} for k, v in jobs.items()}}      # noqa: E731
+r = call("sam", "/frontdoor/api/brains/grade", {"name": "gemma", "grades": marks("gemma", lab="no", bench="limits", talk="no")})
+check("a master's check counts for the household", r[0] == 200 and BS.grade(st.shelf()["gemma"], "lab")["grade"] == "no" and st.shelf()["gemma"]["model"] == "gemma4-12b", r)
+check("a result of another model is not taken, nor anybody else's", call("sam", "/frontdoor/api/brains/grade", {"name": "network", "grades": marks("gemma", lab="good")})[0] == 409 and
+      call("riley", "/frontdoor/api/brains/grade", {"name": "gemma", "grades": marks("gemma", lab="good")})[0] == 403)
+r = call("sam", "/frontdoor/api/brains/job", {"job": "lab", "brain": "gemma"})
+check("one that is not recommended is refused for that job", r[0] == 409 and r[1]["refused"] is True and "jobs" not in (st.brain_access("*") or {}), r)
+r = call("sam", "/frontdoor/api/brains/job", {"job": "lab", "brain": "gemma", "force": True})
+check("and taken when the master insists", r[0] == 200 and st.brain_access("*") == {"default": "claude", "jobs": {"lab": "gemma"}}, st.brain_access("*"))
+check("everybody who may use it hears of it", BS.unseal(SECRETS["sam"], DB.t["family_member_brains"]["sam"], "member:sam")["jobs"] == {"lab": "gemma"} and
+      BS.unseal(SECRETS["riley"], DB.t["family_member_brains"]["riley"], "member:riley")["jobs"] == {})
+d = call("sam", "/frontdoor/api/brains")[1]
+check("the page knows the jobs, the results and the best one", [(j["id"], j["brain"], j["best"]) for j in d["jobs"]] == [("pictures", "", None), ("lab", "gemma", None), ("bench", "", "gemma")] and d["jobs"][1]["grades"]["gemma"] == "no", d.get("jobs"))
+r = call("sam", "/frontdoor/api/brains/access", {"member": "*", "default": "gemma"})
+check("nobody is put on one that talks badly without being asked", r[0] == 409 and r[1]["refused"] is True)
+call("sam", "/frontdoor/api/brains/access", {"member": "*", "default": "network"})
+check("a new default leaves the jobs alone, and a job can be given back", st.brain_access("*") == {"default": "network", "jobs": {"lab": "gemma"}} and
+      call("sam", "/frontdoor/api/brains/job", {"job": "lab", "brain": ""})[0] == 200 and st.brain_access("*") == {"default": "network", "jobs": {}})
+check("a job nobody knows", call("sam", "/frontdoor/api/brains/job", {"job": "x", "brain": "gemma"})[0] == 400)
+r = call("sam", "/frontdoor/api/brains/job", {"job": "bench", "brain": "network"})
+check("one that was never checked has to be checked first", r[0] == 409 and "hasn't been checked" in r[1]["error"] and call("sam", "/frontdoor/api/brains/job", {"job": "bench", "brain": "gemma"})[0] == 200, r)
 check("the front door sent only SQL the database understands", not DB.unknown, DB.unknown)
 nokey = dict(door_cfg(), brains_key="")
 check("without the family database's key the page says how to set it up",

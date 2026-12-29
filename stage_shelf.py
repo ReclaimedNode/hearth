@@ -133,6 +133,13 @@ def file_name(text, usual="build", most=40):
     return re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-")[:most].strip("-") or usual
 
 
+def spoken_name(text, usual="file", most=60):
+    """The title as the name of a file that somebody saves: with its capitals and spaces, without anything a header or a disk could stumble over."""
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode()
+    return " ".join(re.sub(r"[^A-Za-z0-9 -]+", "", plain).split())[:most].strip(" -") or usual
+
+
 # ================================================================ pictures. Pillow makes them smaller; without it they stay as they are.
 def _image(data):
     import io

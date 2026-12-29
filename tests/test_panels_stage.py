@@ -37,6 +37,7 @@ DESK = """<!doctype html><body style="margin:0"><script>window.GOT = []; const f
 f.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0'; document.body.append(f); addEventListener('message', (e) => { if (e.source === f.contentWindow) GOT.push(e.data); });
 window.cmd = (cmd, x) => f.contentWindow.postMessage({ type: 'fable-cmd', cmd, ...x }, '*');</script>"""
 sys.path.insert(0, SRC)
+import sealed  # noqa: E402
 from workshop_link import STAGE_POLICY as CSP  # noqa: E402
 PAGE = open(os.path.join(SRC, "workshop", "world.html"), encoding="utf-8").read()
 PIC = base64.b64encode(b"not looked at").decode()
@@ -45,7 +46,8 @@ PIC = base64.b64encode(b"not looked at").decode()
 def route(r):
     path = r.request.url.split("hub.test", 1)[1]
     if path.startswith("/w"):
-        return r.fulfill(content_type="text/html", headers={"Content-Security-Policy": CSP}, body=PAGE.replace("<!--STAGE-KIT-->", "<script>const NO3D = %s;</script>" % ("true" if "no3d" in path else "false") + KIT, 1))
+        page = PAGE.replace("<!--STAGE-KIT-->", "<script>const NO3D = %s;</script>" % ("true" if "no3d" in path else "false") + KIT, 1)
+        return r.fulfill(content_type="text/html", headers={"Content-Security-Policy": sealed.policy(CSP, page)}, body=page)
     if path.startswith("/?"):
         return r.fulfill(content_type="text/html", body=DESK)
     return r.fulfill(status=404, body="")

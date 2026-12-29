@@ -6,7 +6,7 @@
   "boot_ears": "network",
   "brains": {
     "network": {
-      "label": "gpu-box (vLLM)",
+      "label": "Everyday brain",
       "base_url": "http://192.0.2.230:8000/v1",
       "model": "dsv41-flash",
       "api_key": "none",
@@ -15,11 +15,11 @@
       }
     },
     "second": {
-      "label": "A second server: Qwen4 (via LiteLLM)",
+      "label": "Second brain",
       "base_url": "http://192.0.2.209:4000/v1",
       "model": "qwen",
       "api_key": "PUT-YOUR-KEY-HERE",
-      "note": "Goes through the LiteLLM router's 'qwen' role, so a model swap on that server needs no change here. The key is LiteLLM's master key.",
+      "note": "An example: a role of a LiteLLM router, so a model swap behind it needs no change here. The key is the router's.",
       "extra_body": {
         "chat_template_kwargs": {
           "enable_thinking": false
@@ -27,20 +27,20 @@
       }
     },
     "studio": {
-      "label": "Mac Studio DeepSeek-V4.1-Flash (via LiteLLM)",
+      "label": "Mac brain",
       "base_url": "http://192.0.2.209:4000/v1",
       "model": "main-mac",
       "api_key": "PUT-YOUR-KEY-HERE",
       "extra_body": {
         "reasoning_effort": "none"
       },
-      "note": "The LiteLLM router's 'main-mac' role: the Mac Studio's TensorFold DeepSeek-V4.1-Flash on :8001. The key is LiteLLM's master key."
+      "note": "An example: another role of the same router. The key is the router's."
     },
     "claude": {
       "label": "Claude (cloud)",
       "api": "anthropic",
       "base_url": "https://api.anthropic.com/v1",
-      "model": "claude-opus-5-5",
+      "model": "claude-opus-5-6",
       "api_key": "PUT-YOUR-KEY-HERE",
       "timeout": 120
     },
@@ -61,16 +61,8 @@
     }
   },
   "brain_aliases": {
-    "claude": "network",
-    "cloud": "network",
-    "deepseek": "network",
     "mac": "studio",
-    "macstudio": "studio",
-    "fable": "fable",
-    "claudefable": "fable",
-    "gemma": "gemma4",
-    "gemma4": "gemma4",
-    "gemmafour": "gemma4"
+    "macstudio": "studio"
   },
   "profiles": {
     "network": {
@@ -93,7 +85,7 @@
         "model": "mlx-community/parakeet-tdt-0.6b-v2",
         "wake_model": "mlx-community/parakeet-tdt-0.6b-v2",
         "language": "en",
-        "note": "OFFICE-MAC's whisper-large-v3-turbo fails server-side ('Processor not found'); switch 'model' back once it is fixed there."
+        "note": "Some servers can't load whisper-large-v3-turbo ('Processor not found'); then keep the model named here."
       }
     }
   },
@@ -191,8 +183,8 @@
   },
   "reflex": {
     "url": "http://192.0.2.6:8002/v1",
-    "model": "qwen3-1.7b",
-    "deadline_ms": 400,
+    "model": "",
+    "ask": "together",
     "judge": true,
     "recall_hint": true,
     "parallel": 4,

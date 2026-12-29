@@ -18,7 +18,7 @@ Claude is optional.
 
 ## Home Assistant (lights, scenes, locks, sensors)
 1. In Home Assistant: your profile (bottom left) → **Security** → **Long-lived access tokens** → **Create token**, name it Hearth.
-2. `config.json` → `"home_assistant": {"url": "http://192.168.1.215", "token": "<paste it here>"}`
+2. `config.json` → `"home_assistant": {"url": "http://192.168.1.30:8123", "token": "<paste it here>"}`
 
 **To-do lists and the shopping list (1.16.0).** Each person chooses where theirs are kept: Hearth, Home Assistant or
 Google Tasks (the Tools panel, under Lists, or "keep my to-do list in Google"). Kept in Home Assistant, a bare "my to-do
@@ -142,22 +142,24 @@ Hearth speaks MCP himself now, so every brain (your LAN servers or Claude) can u
 ## Voice and reflexes (all on your own machines)
 
 ### Reflexes: a small model that keeps Hearth honest and quick
-V8.1 used Jev, a paid outside service. Here a small Qwen3 model on one of your llama-servers answers yes/no
+V8.1 used Jev, a paid outside service. Here a small model on one of your llama-servers answers yes/no
 questions and Hearth reads how sure it is. It:
 - stops Hearth claiming he did something no tool actually did (the **judge**),
 - warns the brain when your notes don't actually answer a question (so it says so instead of stretching a note),
 - tells conversation mode whether you were talking to Hearth or to someone in the room, and whether you'd finished,
 - ranks waiting notifications ("which notifications need me?").
-If the reflex server is off or slow (over 0.4 s), Hearth simply carries on without it.
+If the reflex server is off or slow (over 0.55 s), Hearth simply carries on without it.
 
-1. On the Mac Studio (plenty of memory free): `brew install llama.cpp`, then
+1. On any machine at home with about 4 GB of memory free (on a Mac: `brew install llama.cpp`):
    ```
-   llama-server -hf Qwen/Qwen3-1.7B-GGUF:Q8_0 --alias qwen3-1.7b --host 0.0.0.0 --port 8002 --jinja -np 8 -c 32768
+   llama-server -hf unsloth/gemma-4-E2B-it-qat-GGUF:UD-Q4_K_XL --alias reflex --host 0.0.0.0 --port 8002 --jinja -ngl 99 -np 4 -c 16384
    ```
-   (Metal is used automatically.) Or on GPU-BOX-2 beside vLLM, if it leaves 4 GB of VRAM free: the same line plus
-   `-ngl 99`, at http://192.168.1.204:8002/v1. Port 8001 is kept for Home Assistant's Gemma. See deploy/MODELS.md.
-2. `config.json` → `"reflex": {"url": "http://192.168.1.6:8002/v1", "model": "qwen3-1.7b", "deadline_ms": 400}`.
-   Optional: `"judge": false`, `"recall_hint": false`, `"log_text": true` (keeps your words in the log for tuning).
+   This server must run without a drafter (MTP): with one, llama.cpp says how sure it is only for the first letter of an
+   answer. Which models do well: deploy/MODELS.md.
+2. `config.json` → `"reflex": {"url": "http://192.168.1.60:8002/v1", "model": "reflex", "parallel": 4}`,
+   with that machine's address.
+   Optional: `"ask": "apart"` (one request for each question instead of all in one; some models do better so), `"deadline_ms": 700` (how long Hearth waits; 550 if you leave it out),
+   `"judge": false`, `"recall_hint": false`, `"log_text": true` (keeps your words in the log for tuning).
 3. Restart. Ask "how are your reflexes?". Watch them live: `python3 reflex_watch.py`.
 
 ### Conversation mode (live back-and-forth voice)
@@ -165,7 +167,7 @@ Press **Converse** (or say "Hearth, let's talk"). No wake word while you're talk
 and he stops. Say "that's all" to end. It uses your existing ears (Parakeet) and voice (Kokoro).
 **Headphones** make interrupting instant; on speakers he stops once your words are confirmed not to be his own echo.
 
-### A cloned voice (VoiceStudio, Mac Studio only, optional)
+### A cloned voice (VoiceStudio, on a Mac with Apple Silicon, optional)
 1. On the Mac, in the Hearth folder: `python3 setup_voice.py --install`, open VoiceStudio once and let it install its
    local runtime (a few GB, one time).
 2. Save a 5-20 s clip of one clean speaker you have the right to use, then:
@@ -174,26 +176,27 @@ and he stops. Say "that's all" to end. It uses your existing ears (Parakeet) and
 3. Restart Hearth and say "use your cloned voice" / "back to your usual voice". If VoiceStudio is closed, Hearth
    uses his usual voice automatically.
 For the VM hub: VoiceStudio must listen on the network on the Mac; then
-`python3 setup_voice.py --url http://192.168.1.220:3900 --check` on the VM, and `"use_for": ["network"]`.
+`python3 setup_voice.py --url http://192.168.1.60:3900 --check` on the VM, and `"use_for": ["network"]`.
 
 ## Screen takeover (any Mac or Windows PC)
 
 "Take the wheel and fill in my name and email on this form", "show me how to turn on Night Shift".
 Hearth (on the hub) looks at a computer's screen through one shared screen model and does one click or keystroke
-at a time. It always asks first, stops before any purchase, payment, order or delete, never types passwords or
+at a time. It always asks first, stops before the last click of a purchase, payment, order, delete or send, never types passwords or
 card numbers, and lets go the moment you **move the mouse**, **hold Esc for a second**, or say **stop**
-(or press the red STOP button). 25 steps or 5 minutes at most. "Show me how" clicks nothing.
+(or press the red STOP button). 400 steps or 25 minutes at most (Hearth for Mac stops after 15). "Show me how" clicks nothing.
 
-### 1. The screen model (once, on the Mac Studio)
-UI-TARS-1.5-7B in oMLX, beside your Qwen 27B, on the same port 8000:
+### 1. The screen model (once, on a computer that can run it)
+It has to be a model that can point at things in a picture; which ones do well: [MODELS.md](MODELS.md#special-models). Any server with an OpenAI-style address will do. The example
+here is UI-TARS-1.5-7B (the one Hearth asks for when `hands.model` is empty) in oMLX on a Mac:
 ```
 pip3 install -U huggingface_hub
 hf download mlx-community/UI-TARS-1.5-7B-8bit --local-dir ~/.omlx/models/UI-TARS-1.5-7B-8bit
 ```
 Reload oMLX, check `curl -s http://127.0.0.1:8000/v1/models` lists `UI-TARS-1.5-7B-8bit`, and **pin** it in oMLX's
-settings so it stays loaded. Hearth's defaults already point there:
-`"hands": {"url": "http://192.168.1.220:8000/v1", "model": "UI-TARS-1.5-7B-8bit"}`. If oMLX asks for a key,
-put it in `hands.api_key` (typed on the hub, never in chat). Who may hand over a computer: `"hands": {"people": ["Sam"]}`.
+settings so it stays loaded. Then tell Hearth where it is, in `config.json` (the address of that computer):
+`"hands": {"url": "http://192.168.1.50:8000/v1", "model": "UI-TARS-1.5-7B-8bit"}`. If the server asks for a key,
+put it in `hands.api_key` (typed on the hub, never in chat). A newer, smaller choice: [MODELS.md](MODELS.md#special-models). Who may hand over a computer: `"hands": {"people": ["Sam"]}`.
 
 ### 2. Each computer Hearth may drive (once per computer)
 On that computer, open Hearth → **Tools → Computers → Download Jarvis Hands** (it comes from your Hearth, not the
@@ -209,13 +212,20 @@ internet), or say "set up this computer".
 
 ### 3. Use it
 From the computer itself: "take the wheel and …" drives that computer. From anywhere else, name it:
-"take the wheel on OFFICE-MAC and …". The screen must be awake and unlocked (a KVM switch switched away from a
+"take the wheel on the study PC and …". The screen must be awake and unlocked (a KVM switch switched away from a
 Mac leaves it no screen: an HDMI dummy plug fixes that). Remove a computer with **Unpair** in the panel, and on the
 computer with "Uninstall Jarvis Hands".
 
 Notes: the helper only talks to your Hearth (every request is signed with a secret the pairing agreed, which never
 crosses the network). Screenshots travel unencrypted on your LAN. Windows UAC prompts can't be clicked by any
 program: Hearth stops and asks you there.
+
+**Since 2.5.0**
+
+- *A second look.* On a large screen it takes a close-up before it clicks. For that the computer needs the newest Jarvis Hands: download it again and run it once.
+- *Standing orders.* "When you take over, always use Safari." They are wishes: they never loosen the rules about buying, sending, deleting and passwords.
+- *Claude as the driver.* Off. To switch it on, name a Claude brain in `config.json`: `"hands": {"claude": "claude", "claude_dollars": 1.0, "claude_steps": 60}`. Then say "take over with Claude and ...". It costs money, and
+  pictures of the screen go to Anthropic; the question before it begins says so each time.
 
 ## Mac control (only when Hearth itself runs on a Mac)
 Volume, dark mode, brightness, Wi-Fi, Bluetooth, apps, windows, files and the clipboard (`osctl_link.py`). These need
@@ -265,6 +275,12 @@ return the same way.
 - Only if calls connect but you hear nothing from the other side: forward UDP 10000-10100 to the hub VM, limited to
   the carrier's media addresses.
 
+**Recording (only when you ask).** Say it in the request: "call Bob's Plumbing and record the call". Hearth tells you
+it will record when it asks to dial, and the first thing it says on the call is "This call may be recorded." The WAV
+stays on this machine (Asterisk's spool), plays from the call card, and is deleted after 30 days. Calls to yourself
+and the family are never recorded. (Many US states allow one party to record; some require everyone's consent, which the
+opening line asks for. Check the rule where you and the other person are. Not legal advice.)
+
 **5. Google Voice.** Google Voice → Settings → Calls → Call forwarding → add the carrier number as a linked number,
 then turn forwarding to it on. Calls to your Google Voice number now ring Hearth's line. Leave `inbound` false if you
 only want Hearth to place calls; with it false, forwarded calls are hung up straight away.
@@ -278,7 +294,7 @@ another). Talking over Hearth stops him. Hearth never dials 911 or premium-rate 
 Canadian numbers unless you set `allow_international`. Each call is capped at `max_minutes` (10 by default).
 
 ## Moving Hearth to your computer ("transfer to my machine")
-Needs the shared database (Postgres on TrueNAS) set up first. Then Hearth can run on your Mac or Windows PC for a while,
+Needs the shared database set up first. Then Hearth can run on your Mac or Windows PC for a while,
 for example while the server is updated, and come back afterwards. Only one Hearth runs at a time; the other steps aside.
 
 **To move him to the computer you're at**
@@ -305,7 +321,7 @@ again within about a minute, with everything you did on your computer.
   servers, and the Mac with the voice), so your computer does very little work.
 - Notes, people, reminders, sign-ins: from the shared database, saved back every few seconds.
 - The rest of the household keeps using **https://hearth.example.com**: the server forwards them to your computer.
-  If the server itself is switched off, that address is down until it's back (NPMPlus can only send them to a machine
+  If the server itself is switched off, that address is down until it's back (the reverse proxy can only send them to a machine
   that's up).
 - The self-hosted phone line stays on the server (Asterisk only listens there), so calls wait until Hearth is back.
 
@@ -316,7 +332,7 @@ To remove it: delete `~/Jarvis` (Mac) or `%LOCALAPPDATA%\Jarvis` (Windows) and t
 
 ## Shared database (one memory, any machine)
 Hearth's memory (people, open loops, reminders, sweeps, sign-ins, paired computers, and the notes) lives in the
-`hearth-db` Postgres on TrueNAS, so any copy of Hearth can pick up where another left off.
+PostgreSQL database, so any copy of Hearth can pick up where another left off.
 
 **How it works.** Exactly one copy is *active*. It works from its own folders as always and copies every change to the
 database within a few seconds (sign-ins are encrypted first). Any other copy is a *relay*: it shows the page and passes
@@ -324,8 +340,8 @@ everything to the active one. When the active copy stops, it saves its last chan
 next copy takes over within about a minute and loses at most the last few seconds.
 
 **Set up (once, on the hub):**
-1. The `hearth-db` stack is already running on TrueNAS (192.168.1.206:5432).
-2. `sudo ./deploy/install.sh --keys`: type the database password (from the stack's `.env`). The encryption key for
+1. A PostgreSQL that both computers can reach: on a NAS, on another machine, or on the hub itself. It needs a database and a login of its own for Hearth (examples here: `hearth`).
+2. `sudo ./deploy/install.sh --keys`: type the database password (the one of that login). The encryption key for
    sign-ins is made for you and never shown; keep a copy of `config.json` safe, because without that key the encrypted
    sign-ins in the database can't be read (you would just sign in again).
 3. Copy the hub's memory in: `cd /opt/knowledge-galaxy && sudo -u hearth-hub python3 migrate_db.py` (add `--dry-run` first to see
@@ -333,9 +349,9 @@ next copy takes over within about a minute and loses at most the last few second
 4. `sudo systemctl restart knowledge-galaxy`. Preflight shows "Shared database reachable", "Active copy: hub", and the backup.
 
 **Backups.** The active copy makes one every night at 3:00 into `data-backups/` (14 days kept); `python3 backup_db.py` makes
-one now. Snapshots of `tank/apps/hearth` on TrueNAS cover the database itself.
+one now. The database itself needs a backup of its own (`pg_dump`, or snapshots of the disk it is on).
 
-**If TrueNAS (the database) is down.** The copy that was active keeps running from its own folders. The page shows
+**If the database is down.** The copy that was active keeps running from its own folders. The page shows
 "The shared database is unreachable…", and preflight shows it as a warning. It retries every few seconds and catches up on
 its own:
 - If nobody else took over meanwhile (the usual case), it pushes everything it changed while offline. Nothing is lost.

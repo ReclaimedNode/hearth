@@ -4,7 +4,7 @@
 VoiceStudio (github.com/debpalash/VoiceStudio) is an open-source voice studio that runs on Apple Silicon (port 3900):
 it clones a voice from a 5-20 s clip or designs one from a description, and speaks through an OpenAI-style
 /v1/audio/speech. No key, nothing leaves the machine. V8.1 used it with ElevenLabs as the fallback; here the fallback
-is the voice Jarvis already has (Kokoro on OFFICE-MAC, or this Mac), so a closed VoiceStudio can never silence him.
+is the voice Jarvis already has (Kokoro on another computer, or this Mac), so a closed VoiceStudio can never silence him.
 
 How it plugs in (no change to voice.py): at boot this module wraps the existing voice of the profile(s) named in
 "use_for" with a StudioFirst voice: VoiceStudio when it is chosen and answering, the usual voice otherwise.

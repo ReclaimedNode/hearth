@@ -41,13 +41,13 @@ import urllib.request
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.0"
+VERSION = "1.1"
 IS_MAC = sys.platform == "darwin"
 IS_WIN = os.name == "nt"
 DEFAULT_PORT = 4711
 GRAB_LIMIT = 90            # pixels/points of physical mouse movement that means "sir has taken the wheel"
 HANDS_OFF_SECONDS = 10     # after that, every action is refused for this long
-MAX_SESSION = 900          # hard cap on one takeover, whatever Jarvis asks for
+MAX_SESSION = 1800         # hard cap on one takeover, whatever Jarvis asks for
 SKEW = 90                  # seconds of clock difference allowed in a signed request
 PAIR_FAILS_MAX = 5
 
@@ -238,12 +238,13 @@ class MacLayer:
             pass
         return pts, px
 
-    def grab(self, w, h):
+    def grab(self, w, h, part=None):
+        """The screen as a picture of w x h, or only a part of it: (x, y, wide, high) in points."""
         fd, raw = tempfile.mkstemp(suffix=".jpg")
         os.close(fd)
         small = raw[:-4] + "-s.jpg"
         try:
-            r = subprocess.run(["screencapture", "-x", "-o", "-t", "jpg", "-m", raw], capture_output=True, timeout=15)
+            r = subprocess.run(["screencapture", "-x", "-o", "-t", "jpg", *(["-R", ",".join(str(int(v)) for v in part)] if part else ["-m"]), raw], capture_output=True, timeout=15)
             if r.returncode != 0 or not os.path.getsize(raw):
                 return None, None
             subprocess.run(["sips", "-z", str(h), str(w), raw, "--out", small], capture_output=True, timeout=15)
@@ -401,7 +402,7 @@ class WinLayer:
         except Exception:  # noqa: BLE001
             return 1.0
 
-    def grab(self, w, h):
+    def grab(self, w, h, part=None):
         """Primary monitor, scaled straight to w x h with HALFTONE StretchBlt into a 24-bit DIB, returned as PNG."""
         W, u, g = self.w, self.user32, self.gdi32
         sw, sh = self._screen()
@@ -423,7 +424,7 @@ class WinLayer:
         try:
             g.SetStretchBltMode(mem, 4)                       # HALFTONE
             g.SetBrushOrgEx(mem, 0, 0, None)
-            if not g.StretchBlt(mem, 0, 0, w, h, screen, 0, 0, sw, sh, 0x00CC0020 | 0x40000000):   # SRCCOPY | CAPTUREBLT
+            if not g.StretchBlt(mem, 0, 0, w, h, screen, *(int(v) for v in part or (0, 0, sw, sh)), 0x00CC0020 | 0x40000000):   # SRCCOPY | CAPTUREBLT
                 return None, None
             stride = (w * 3 + 3) & ~3
             raw = ctypes.string_at(bits, stride * h)
@@ -820,7 +821,7 @@ class Agent:
         pts, px = self.L.size()
         scale = getattr(self.L, "scale", lambda: px[0] / max(1, pts[0]))()
         return {"name": self.name, "os": self.L.os, "points": list(pts), "pixels": list(px), "scale": round(float(scale), 3),
-                "version": VERSION, "permissions": self.L.permissions(False), "session": self.session is not None}
+                "version": VERSION, "closeup": True, "permissions": self.L.permissions(False), "session": self.session is not None}
 
     def serve(self):
         agent = self
@@ -884,7 +885,13 @@ class Agent:
                         w, h = int(p.get("w") or 1288), int(p.get("h") or 728)
                         if not (28 <= w <= 4096 and 28 <= h <= 4096):
                             return self._out(400, {"error": "bad size"}, nonce)
-                        data, mime = agent.L.grab(w, h)
+                        part = p.get("part")
+                        if part is not None:
+                            pw, ph = agent.L.size()[0]
+                            if not (isinstance(part, list) and len(part) == 4 and all(isinstance(v, (int, float)) for v in part) and part[0] >= 0 and part[1] >= 0 and part[2] >= 20 and part[3] >= 20
+                                    and part[0] + part[2] <= pw + 1 and part[1] + part[3] <= ph + 1):
+                                return self._out(400, {"error": "bad part"}, nonce)
+                        data, mime = agent.L.grab(w, h, part) if part else agent.L.grab(w, h)
                         if not data:
                             return self._out(503, {"error": "no screen", "permissions": agent.L.permissions(False)}, nonce)
                         return self._out(200, {"b64": base64.b64encode(data).decode(), "mime": mime}, nonce)

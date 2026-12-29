@@ -8,7 +8,15 @@ Hearth speaks MCP himself now, so every brain (your LAN servers or Claude) can u
 - **Home Assistant's own MCP server**: in Home Assistant, Settings → Devices & services → Add integration → **Model Context Protocol Server**.
   Then say "connect Home Assistant tools". It uses the same token as the Home Assistant section. Locks, doors, the garage and the alarm still
   go only through the ask-first control.
-- **Your own LAN servers** (anything that speaks MCP over HTTP): add `"mcp": {"servers": {"myserver": {"url": "http://192.168.1.x:port/mcp"}}}`.
+- **Your own LAN servers** (anything that speaks MCP over HTTP): `sudo ./deploy/setup.sh connection` asks for a name, the
+  address and the token (hidden), tries the server, then saves it (1.29.0). By hand it is
+  `"mcp": {"servers": {"myserver": {"url": "http://192.168.1.x:port/mcp", "token": "..."}}}`.
+  A server with many tools is not shown to the brain tool by tool: give it `"words"` (a regex; a question with one of them
+  brings its tools along) and `"expose"` (the few tools to show directly). `"page"` and `"links_from"` turn links the server
+  makes for itself into the address people open. In a family, each person's switch for it is on the Settings page.
+- **God's Eye View** (a live 3D globe of flights, ships, satellites, earthquakes, fires; its own project, run on a machine
+  of yours): name the connection `gods_eye` and the words, the tools to show and the page come with it.
+  "Any earthquakes today?", "what's flying over us?", "show me Springfield on the globe".
 - **Find more**: "find me a tool for invoicing" searches the official MCP registry; "install the first one" always asks first
   (a package result runs on this machine through npx or uvx, so Node or uv must be installed for those).
 - Anything an MCP tool would send, post, pay for or delete stops and asks "Shall I go ahead?", same as the rest of Hearth.

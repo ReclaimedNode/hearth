@@ -350,11 +350,12 @@ after a yes) and send reminders as texts.
 something no tool did, warns when your notes don't actually answer a question, and tells conversation mode whether
 you were talking to Hearth and whether you'd finished. If it's slow or off, Hearth carries on without it.
 
-**Requirements.** An OpenAI-compatible server with a small model (for example Qwen3-1.7B) answering within about
-0.4 seconds. `config.json` → `reflex.url`, `reflex.model`.
+**Requirements.** An OpenAI-compatible server with a small model (for example Gemma 4 E2B QAT) answering within about
+half a second, with grammar and logprobs, and without a drafter (MTP). `config.json` → `reflex.url`, `reflex.model`; `reflex.ask`
+is `"together"` (all questions in one request) or `"apart"`.
 
-**Where to get it.** llama.cpp: `llama-server -hf Qwen/Qwen3-1.7B-GGUF:Q8_0 --alias qwen3-1.7b --host 0.0.0.0
---port 8002 --jinja -np 8 -c 32768`. Steps: `deploy/TOOLS-SETUP.md`, "Reflexes".
+**Where to get it.** llama.cpp: `llama-server -hf unsloth/gemma-4-E2B-it-qat-GGUF:UD-Q4_K_XL --alias reflex
+--host 0.0.0.0 --port 8002 --jinja -ngl 99 -np 4 -c 16384`. Steps: `deploy/TOOLS-SETUP.md`, "Reflexes".
 
 ## 17. Makers: the Workshop, the Team, the Studio (optional)
 

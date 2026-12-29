@@ -25,7 +25,7 @@ Rows marked *page* belong to the screen, which is being ported from V8.1 in `vie
 | Your Anthropic key, "paste it into the chat" | works differently | **Never in chat.** You type it into `config.json` yourself, or use `sudo ./deploy/install.sh --keys`. Everything works without a key; only the Claude and Fable brains need one. |
 | Your name | works | Say **"Put my name in"**. The `set_names` tool writes your name into the call scripts and messages (`bays.person`, `telephony.person`). It makes a backup of `config.json` first, keeps the file owner-only, and never writes a key. |
 | "What do you know about me so far?" | works | Answered from the notes plus the people and open-loops records (assist). |
-| "Set up my voice, here's my ElevenLabs key." | works differently | The key never goes in chat. The hub's voice is the network voice (Chatterbox on OFFICE-MAC), and VoiceStudio is the cloned voice (Step 8). ElevenLabs isn't used because the voice stays inside the house. |
+| "Set up my voice, here's my ElevenLabs key." | works differently | The key never goes in chat. The hub's voice is the network voice (your speech server), and VoiceStudio is the cloned voice (Step 8). ElevenLabs isn't used because the voice stays inside the house. |
 | Chrome only | works | The page is tested in Chrome, Edge and Safari. It stays **LAN-only**. |
 
 ## Step 3: X-ray vision (REA)
@@ -44,7 +44,7 @@ Rows marked *page* belong to the screen, which is being ported from V8.1 in `vie
 | Phrase | Status | Notes |
 |---|---|---|
 | reverse engineer igloo dot inc · tear down stripe.com · analyze the vercel site · how does igloo.inc do that scroll · what's linear.app built with · break down the stripe website · reverse engineer this site | works | Each one brings the teardown tools (tested phrase by phrase). "This site" means your open tab, which only a Mac can see. On the hub he asks for the address. |
-| reverse engineer the Notes app on my Mac · take apart Obsidian · how is the Slack app built · inspect this zip in my downloads | works differently | The words are recognised, but on the hub he answers honestly with "I couldn't find X as an app or a site…" or "Taking apart a desktop app is the Mac Studio's job…", then asks for a site's address. Taking apart an app needs the app on the machine, and the hub is a Linux server. |
+| reverse engineer the Notes app on my Mac · take apart Obsidian · how is the Slack app built · inspect this zip in my downloads | works differently | The words are recognised, but on the hub he answers honestly with "I couldn't find X as an app or a site…" or that a desktop app can only be taken apart on the Mac it is on, then asks for a site's address. Taking apart an app needs the app on the machine, and the hub is a Linux server. |
 | open the full teardown · open the previous teardown of the Apple notes | works | `teardown_read` on the server. The reader panel is *page*. |
 | give me a summary of the teardown · walk me through it | works | The server brings the teardown tools. The spoken walkthrough with a scrolling reader is *page*, using `/teardown/summary` from the bay. |
 | "what the evidence can't show" section | works | It is part of the teardown note. |
@@ -75,7 +75,7 @@ Rows marked *page* belong to the screen, which is being ported from V8.1 in `vie
 
 | Item | Status | Notes |
 |---|---|---|
-| Jev from typesafe.ai, with its key | works differently | The reflexes run on the household reflex model (Qwen3-1.7B on OFFICE-MAC, `reflex.url`). Nothing goes to TypeSafe, and no key is needed. |
+| Jev from typesafe.ai, with its key | works differently | The reflexes run on the household reflex model (`reflex.url`). Nothing goes to TypeSafe, and no key is needed. |
 | VAULT: "vault has it · 97% · 3 notes lit" | works | The recall reflex now stores its last verdict per person. New route `GET /reflex/last?person=` returns `{covered, confidence, notes[], question, ts}`, or `{covered:null}` before any verdict. The banner itself is *page*. |
 | STREAMING bars, STAKES amber row | *page* | Uses `/reflex/prepass` and `/reflex/judge`. The stakes gate is enforced on the server as well: send, spend, delete and secure always ask first. |
 | "fold the reflexes" · "open the reflexes" | *page* | |
@@ -113,10 +113,10 @@ Rows marked *page* belong to the screen, which is being ported from V8.1 in `vie
 
 | Phrase | Status | Notes |
 |---|---|---|
-| "Set up my Jarvis local voice" | works | `python3 setup_voice.py --install` on the Mac Studio (VoiceStudio). |
+| "Set up my Jarvis local voice" | works | `python3 setup_voice.py --install` on a Mac with Apple Silicon (VoiceStudio). |
 | "Use your local voice" · "back to your usual voice" · "switch to your Daniel voice" | works (*page* plus `voice_studio_use`) | |
-| **"switch to your local brain"** | works differently | Every brain on the hub except Claude and Fable is already local, so this means the household default (the network brain, gpu-box). |
-| **"switch to gemma 4"** | works | It goes to the `gemma4` brain on the shelf (`http://192.168.1.6:8001/v1`, model `gemma4-12b`, as in the guide). **Check the address**: preflight warns if nothing serves it there. |
+| **"switch to your local brain"** | works differently | Every brain on the hub except Claude and Fable is already local, so this means the household default (the brain called `network`). |
+| **"switch to gemma 4"** | works | It goes to the brain on the shelf with that name or model. The template has an example called `gemma4`: give it your address, or remove it. |
 | **"Back to your usual brain"** | works differently | In V8.1 this returns to Claude. On the hub it returns to the household default (`boot_brain`, the network brain), because Claude is optional here. |
 | **"what brain are you on?"** | works, once a server fix is applied | New tool `brain_status`. It needs the one-line `server.py` fix below. Without it, a "what…?" question that no note matches goes to the web search before any tool is offered. |
 | Every refresh starts on Claude | works differently | Every restart starts on `boot_brain`, and each person's choice lasts until the next restart. |

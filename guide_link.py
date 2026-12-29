@@ -40,17 +40,58 @@ def share_keys(cfg):
             b["api_key"] = src.get("api_key") if _keyed(src) else PLACEHOLDER
 
 
-# what people call the brains -> a shelf name (checked against this config's shelf at run time)
+# Words for a PLACE on the shelf. What a model is called is never here: that is looked up in the names, labels and models of this household's own brains (called).
 SPOKEN = [
-    (r"fable", "fable"),
-    (r"claude|opus|anthropic", "claude"),
-    (r"gemma(?: ?4| four)?", "gemma4"),
     (r"(?:the )?(?:mac|mac studio|studio)", "studio"),
-    (r"(?:the )?(?:second|other|qwen)", "second"),
-    (r"(?:the )?(?:deepseek|network|servers?)", "network"),
+    (r"(?:the )?(?:second|other)", "second"),
+    (r"(?:the )?(?:network|servers?)", "network"),
 ]
+DIGITS = {w: str(n) for n, w in enumerate("zero one two three four five six seven eight nine".split())}
+
+
+def plain(s):
+    return re.sub(r"[^a-z0-9]", "", str(s or "").lower())
+
+
+def called(cfg, words, pool=None):
+    """The brains that are called something like this, the usual one first, one at home before a paid one. Every word has to be there: half a name could be another model."""
+    shelf = cfg.get("brains") or {}
+    want = [DIGITS.get(w, w) for w in str(words or "").split() if w not in ("the", "my", "your", "one", "that", "this", "again", "instead", "now", "for", "me")]
+    if not want or max(map(len, want)) < 3:
+        return []
+    out = []
+    for n in pool if pool is not None else shelf:
+        b = shelf[n]
+        text = plain(f"{n} {b.get('label')} {b.get('model')} {b.get('api') or ''}")
+        if plain("".join(want)) in text or all(plain(w) in text for w in want if not w.isdigit()) and all(re.search(rf"(?<!\d){w}(?!\d)", f"{n} {b.get('label')} {b.get('model')}") for w in want if w.isdigit()):
+            out.append(n)
+    return sorted(out, key=lambda n: (_is_cloud(shelf[n]), n != cfg.get("boot_brain")))
+
+
 DEFAULT_RE = re.compile(r"^(?:back to )?(?:the |your |my )?(?:default|usual|normal|regular|standard)(?: brain| one)?$|^back$", re.I)
 LOCAL_RE = re.compile(r"^(?:the |your |my )?(?:local|free|own|home|household)(?: brain| model)?$", re.I)
+
+
+CLOUD_WORDS = ("cloud", "paid", "online", "hosted", "remote")
+WHERE_RE = re.compile(r"\b(?:local|free|home|cloud|paid|online|hosted|remote)\b")
+FILLERS = re.compile(r"\b(?:the|my|your|a|an|one|at|in|from|version|of)\b")
+
+
+def _there(cfg, shelf, cloud, what):
+    """The brain with this name among those at home, or among the ones in the cloud. No name: the only one there is, or a question."""
+    what, place = re.sub(r"\s+", " ", FILLERS.sub(" ", what)).strip(), "in the cloud" if cloud else "at home"
+    pool = {n: b for n, b in shelf.items() if _is_cloud(b) == cloud}
+    label = lambda n: str(shelf[n].get("label") or n)                              # noqa: E731
+    hits = called(cfg, what, pool) if what else list(pool)
+    for pat, name in SPOKEN:
+        if what and name in pool and name not in hits and re.search(rf"\b(?:{pat})\b", what):
+            hits.append(name)
+    if not hits:
+        return None, f"I have no {what or 'brain'} {place}, sir." + (f" There I have: {', '.join(map(label, pool))}." if pool else "")
+    usual = cfg.get("boot_brain")
+    if len(hits) == 1 or usual in hits or not cloud:
+        return (usual if usual in hits else hits[0]), None
+    return None, f"Which one, sir? {place.capitalize()} I have: {', '.join(map(label, hits))}."
 
 
 def resolve(cfg, said):
@@ -59,6 +100,9 @@ def resolve(cfg, said):
     t = re.sub(r"[^a-z0-9 ]+", " ", t)
     t = re.sub(r"\s+", " ", t).strip()
     shelf = cfg.get("brains") or {}
+    wish = WHERE_RE.search(t)                      # "the local DeepSeek", "the paid one"
+    if wish and not LOCAL_RE.match(t) and re.sub(r"[^a-z0-9]", "", t) not in {re.sub(r"[^a-z0-9]", "", str(k).lower()) for k in (*shelf, *(cfg.get("brain_aliases") or {}))}:
+        return _there(cfg, shelf, wish[0] in CLOUD_WORDS, re.sub(r"\s+", " ", WHERE_RE.sub(" ", t)).strip())
     if not t or DEFAULT_RE.match(t):
         return cfg.get("boot_brain"), None
     if LOCAL_RE.match(t):        # every brain on the hub but Claude is local already: go to the household default
@@ -68,18 +112,18 @@ def resolve(cfg, said):
     own = {re.sub(r"[^a-z0-9]", "", str(k).lower()): v for k, v in (cfg.get("brain_aliases") or {}).items() if v in shelf}
     names = {re.sub(r"[^a-z0-9]", "", n.lower()): n for n in shelf}
     hit = names.get(bare.replace(" ", "")) or own.get(bare.replace(" ", ""))            # this household's own names for them come first
+    hit = hit or next((n for n, b in shelf.items() if len(bare) > 2 and bare.replace(" ", "") in (re.sub(r"[^a-z0-9]", "", str(b.get(k) or "").lower()) for k in ("label", "model"))), None)       # its whole label
     if hit:
         return hit, None
+    hits = called(cfg, bare)
+    if hits:
+        return hits[0], None
     missing = None
     for pat, name in SPOKEN:
         if re.fullmatch(pat, t) or re.search(r"\b(?:%s)\b" % pat, t):
             if name in shelf:
                 return name, None
             missing = missing or name
-    if len(bare) > 2:
-        hit = next((n for n, b in shelf.items() if re.search(r"\b" + re.escape(bare), f"{b.get('model')} {b.get('label')}".lower())), None)
-        if hit:
-            return hit, None
     if missing:
         return None, f"There's no {missing} brain on my shelf, sir."
     a = srv().brain_alias(cfg, t)
@@ -88,6 +132,8 @@ def resolve(cfg, said):
 
 def _is_cloud(b):
     """True for a brain outside the house. Decided from the address alone (no DNS lookup while answering)."""
+    if b.get("api") == "anthropic" or b.get("where") == "cloud":
+        return True
     import ipaddress
     host = (re.sub(r"^https?://", "", str(b.get("base_url") or "")).split("/")[0].rsplit(":", 1)[0].strip("[]")).lower()
     try:
@@ -165,7 +211,7 @@ def _names(cfg, person, a):
 
 
 tools.register("switch_brain", "Switch which brain answers this person: 'fable' (Claude Fable 5.2, 'try on fable'), 'claude', 'gemma 4', "
-               "'the mac studio', 'the second one', 'the network', 'local', or 'default' ('back to default', 'back to your usual brain').",
+               "'the mac', 'the second one', 'the network', 'local', 'the local DeepSeek', 'the cloud DeepSeek' (keep the words local, cloud and paid), or 'default' ('back to default', 'back to your usual brain').",
                {"brain": {"type": "string", "description": "the brain as sir said it", "required": True}}, "act", _switch, group="brains")
 tools.register("brain_status", "Which brain is answering right now and which brains are on the shelf ('what brain are you on?').",
                {}, "read", _status, group="brains")

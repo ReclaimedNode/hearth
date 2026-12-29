@@ -36,6 +36,10 @@ Everything is under /api/v1 and stays as it is once shipped: new things are adde
                                      household's phones use, {"client_id", "client_secret"}, so nobody types it into
                                      a phone. Home network only (403 through Cloudflare); 404 when none is set.
                                      hello says whether there is one: features.outside_token
+                                     hello's features.makers (2.5.1): what this person can have made, any of "lab" (simulations),
+                                     "bench" (parts to print), "film", "workshop"; missing in an older hub
+                                     hello's features.ready (2.5.1): a message with a link comes when such a thing is ready and nobody is looking at it
+  GET  /api/v1/files/<id>            (2.5.1) a file that came with a message ("downloads" below), as an attachment; features.downloads
                                      hello's features.ai (1.20.0) lists the outside AI services the hub may send a
                                      message to ([] = nothing leaves home); config app.ai (a list) overrides it
   POST /api/v1/speech                an answer in Jarvis's own voice: {"message": "m42", "chunk": 0} (or {"text": "..."})
@@ -48,8 +52,9 @@ photo from the share sheet or a location is a new part type, not a new message s
   {"type": "text", "text"}  {"type": "link", "url", "title"?}  {"type": "image", "data": "data:image/jpeg;base64,..."}
   {"type": "location", "lat", "lon", "label"?}   {"type": "file", "name", "data": "data:<type>;base64,..."} (1.27.0: PDF, Word
   .docx or text, 8 MB; read and answered, not kept)
-An answer may also carry "action": {"type": "confirm", "summary"} (Jarvis is waiting for a yes or no: the app shows two
-buttons and sends "yes" or "no" as an ordinary text), "links" and "files".
+An answer may also carry "action": {"type": "confirm", "summary", "until"? (2.5.1: when it runs out, in seconds since 1970; without it after five minutes)} (Jarvis is waiting for a yes or no: the app shows two
+buttons and sends "yes" or "no" as an ordinary text), "links", "files" (names only) and "downloads" (2.5.1): files
+this person can save, [{"name", "href": "/api/v1/files/<id>", "bytes"}]. The address is looked up for whoever asks: not theirs or gone is the same 404.
 
   * A turn goes through the same ask() as the page, the phone line and texts: same notes, tools, limits and the same
     "shall I?" before anything that sends, spends, deletes or unlocks.
@@ -68,8 +73,11 @@ served; devices.json is private). Standard library only.
 import base64
 import binascii
 import json
+import mimetypes
 import os
 import re
+import secrets
+import shutil
 import sys
 import threading
 import time
@@ -177,6 +185,55 @@ def _stored_part(p):
 def _public(m):
     out = dict(m, parts=[_stored_part(p) for p in m.get("parts") or []])
     return out
+
+
+# ---- 2.5.1: a file that comes with a message. What is offered is written down (id -> whose, which file, its name); the file itself stays where it is
+OFFERED, OFFER_LOCK = os.path.join("app", "files.json"), threading.Lock()
+
+
+def offer(person, path, name):
+    """-> what goes into a message's "downloads", or None. Only files in the hub's own data folder. The id can't be guessed and says nothing."""
+    whole, data = os.path.realpath(path), os.path.realpath(tools.DATA)
+    if not whole.startswith(data + os.sep) or not os.path.isfile(whole):
+        return None
+    fid = secrets.token_urlsafe(24)
+    with OFFER_LOCK:
+        rows = tools.load_json(OFFERED, {}) or {}
+        rows[fid] = {"who": _slug(person), "path": os.path.relpath(whole, data), "name": str(name)[:120]}
+        for old in list(rows)[:-300]:
+            rows.pop(old)
+        tools.save_json(OFFERED, rows, private=True)
+    return {"name": str(name)[:120], "href": f"/api/v1/files/{fid}", "bytes": os.path.getsize(whole)}
+
+
+def _file(handler, person, fid):
+    with OFFER_LOCK:
+        row = (tools.load_json(OFFERED, {}) or {}).get(fid)
+    whole = os.path.join(tools.DATA, row["path"]) if isinstance(row, dict) and row.get("who") == _slug(person) else None
+    try:
+        f = open(whole, "rb") if whole else None
+    except OSError:
+        f = None
+    if not f:
+        handler.send_json(404, {"error": "There is no such file."})
+        return
+    kind = mimetypes.guess_type(row["name"])[0] or "application/octet-stream"
+    with f:
+        handler.send_response(200)
+        for k, v in (("Content-Type", kind if kind.split("/")[0] in ("video", "audio", "image") and "svg" not in kind or kind in ("application/pdf", "application/zip") else "application/octet-stream"),
+                     ("Content-Length", str(os.fstat(f.fileno()).st_size)), ("Content-Disposition", saved_as(row["name"])), ("Cache-Control", "private, no-store"), ("X-Content-Type-Options", "nosniff")):
+            handler.send_header(k, v)
+        handler.end_headers()
+        try:
+            shutil.copyfileobj(f, handler.wfile, 262144)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+
+def saved_as(name):
+    """The header that makes a browser or an app save a file, with its name in any language."""
+    plain = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", str(name))
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{urllib.parse.quote(str(name), safe='')}"
 
 
 def history(person, after=None, before=None, limit=50):
@@ -367,7 +424,8 @@ def still_waiting(person, mid):
         msgs = list(_log(person)["msgs"])
     for m in reversed(msgs):
         if m["id"] == mid:
-            return bool(m.get("action")) and time.time() - float(m.get("created") or 0) < ANSWER_WITHIN
+            a = m.get("action") or {}
+            return bool(a) and (time.time() < float(a["until"]) if a.get("until") else time.time() - float(m.get("created") or 0) < ANSWER_WITHIN)
         if m["role"] == "user" or m.get("reply_to") or m.get("action"):
             return False
     return False
@@ -382,6 +440,14 @@ def from_a_locked_phone(cid):
 
 
 BUSY = "Something else is waiting for your yes or no first, sir, so nothing has been done. Answer that, then tap this one again."
+
+
+def from_a_child(cfg, person, mid, parts):
+    """2.5.1: message `mid` is a child's question to a grown-up (kid_link.py). It waits a quarter of an hour, and somebody else may have answered it. -> what to answer, or None"""
+    m, kids = _find(person, int(mid[1:])), sys.modules.get("kid_link")
+    if not m or m.get("source") != "family" or not m.get("action") or not kids:
+        return None
+    return kids.tapped(cfg, person, mid, " ".join(p.get("text") or "" for p in parts if p.get("type") == "text"))
 
 
 def from_a_call(cfg, person, mid, parts, cid):
@@ -443,10 +509,14 @@ def turn(cfg, person, payload, on_ack=None):
     try:
         instead = from_a_call(cfg, person, answers, parts, cid) if answers else None
         ok = not answers or (still_waiting(person, answers) if instead is None else not instead)
+        child = bool(answers) and not from_a_locked_phone(cid)
         user = _append(person, "user", parts, "app", client_id=cid or None)
         if on_ack:
             on_ack(user)
-        if ok and from_a_locked_phone(cid) and approves(person, parts):
+        said = from_a_child(cfg, person, answers, parts) if child else None
+        if said:
+            a = {"parts": [{"type": "text", "text": _fit(said)}]}
+        elif ok and from_a_locked_phone(cid) and approves(person, parts):
             a = {"parts": [{"type": "text", "text": _fit(OPEN_APP)}]}
         else:
             a = answer(cfg, person, parts) if ok else {"parts": [{"type": "text", "text": _fit(instead or STALE)}]}
@@ -697,11 +767,11 @@ def push(cfg, person, body, title="Jarvis", message=None, category=None, only=No
     return sent
 
 
-def post(cfg, person, text, title="Jarvis", source="jarvis", notify=True, category=None, action=None, kept=None):
+def post(cfg, person, text, title="Jarvis", source="jarvis", notify=True, category=None, action=None, kept=None, links=None, downloads=None):
     """Jarvis says something first: it joins the conversation and (when a phone is registered) arrives as a
     notification. -> (message, phones reached). action: a yes/no question, as in an answer. kept(id): called before any phone is told."""
     text = _fit(text)
-    m = _append(person, "assistant", [{"type": "text", "text": str(text)[:TEXT_MAX]}], source, title=title if title != "Jarvis" else None, **({"action": action} if action else {}))
+    m = _append(person, "assistant", [{"type": "text", "text": str(text)[:TEXT_MAX]}], source, title=title if title != "Jarvis" else None, **({"action": action} if action else {}), **({"links": links} if links else {}), **({"downloads": downloads} if downloads else {}))
     if kept:
         kept(m["id"])
     n = push(cfg, person, text, title, message=m, category=category) if notify and push_ready(cfg, person) else 0
@@ -913,6 +983,22 @@ def ai_services(cfg):
     return out
 
 
+MAKERS = {"lab": "simulate", "bench": "design_part", "film": "cinematic_shot", "workshop": "workshop_build"}
+
+
+def makers(cfg):
+    """What this person can have made (2.5.1). It is asked for in words, like everything; the answer's link opens the page that shows it."""
+    out = []
+    for name, tool in MAKERS.items():
+        t = tools.TOOLS.get(tool)
+        try:
+            if t and (not tools.limited(cfg, t) or tools.may_ask(cfg, t)) and t["available"](cfg):
+                out.append(name)
+        except Exception:  # noqa: BLE001 - one that can't say is left out
+            pass
+    return out
+
+
 def features(cfg):
     s = apns.settings(cfg)
     return {"parts": list(PARTS), "stream": True, "live": (cfg.get("app") or {}).get("live") is not False, "confirm": True, "history": True,
@@ -920,7 +1006,7 @@ def features(cfg):
             "push": {"apns": bool(s), "bundle_id": s["bundle_id"] if s else None, "fcm": bool(fcm.settings(cfg)),
                      "relay": bool(pushrelay.settings(cfg))},
             "outside_token": bool(outside_token(cfg)) and signed_hub(cfg), "ai": ai_services(cfg),
-            "lists": _lists_mod(cfg) is not None, "timers": True, "answers": True, "look": "faces_link" in sys.modules, "file_mb": docs_text.MAX_BYTES // (1024 * 1024)}
+            "lists": _lists_mod(cfg) is not None, "timers": True, "answers": True, "look": "faces_link" in sys.modules, "makers": makers(cfg), "ready": "ready_link" in sys.modules, "downloads": True, "file_mb": docs_text.MAX_BYTES // (1024 * 1024)}
 
 
 # ---------------------------------------------------------------------------------------------- lists and timers (1.27.0)
@@ -1137,6 +1223,8 @@ def handle(handler, method, path, payload):
         if route == "/api/v1/messages" and method == "GET":
             handler.send_json(200, history(person, after=num("after"), before=num("before"), limit=num("limit") or 50))
             return True
+        if route.startswith("/api/v1/files/") and method == "GET":
+            return _file(handler, person, route[len("/api/v1/files/"):]) or True
         if route == "/api/v1/messages" and method == "POST":
             return _post_message(handler, cfg, person, payload or {}) or True
         if route == "/api/v1/lists":

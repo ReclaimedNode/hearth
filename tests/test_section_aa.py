@@ -348,6 +348,31 @@ APP._log("Sam")["msgs"][-2]["created"] -= 400
 check("a question older than the hub waits is no longer waiting", not APP.still_waiting("Sam", q4["id"]))
 APP.turn(CFG, "Sam", {"text": "yes"})
 check("a typed yes works as it always did", ASKED[-1] == "yes")
+with open(os.path.join(tools.DATA, "film.mp4"), "wb") as f:
+    f.write(b"film")
+d = APP.offer("Sam", os.path.join(tools.DATA, "film.mp4"), "Tornado.mp4")
+m = APP.post(CFG, "Sam", "Your film is ready.", notify=False, downloads=[d])[0]
+check("a message can bring a file: name, address, size", re.fullmatch(r"/api/v1/files/[\w-]{32}", d["href"]) and d["name"] == "Tornado.mp4" and d["bytes"] == 4 and APP.history("Sam")["messages"][-1]["downloads"] == [d] and "files" not in m, d)
+import types  # noqa: E402
+import ready_link  # noqa: E402
+full, ready_link.CTX["cfg"], ready_link.EVERY = tools.DATA, CFG, .01
+for name, broken in (("somebody who never wrote a word is told too, with the file", False), ("a file that can't be offered doesn't hold the message up", True)):
+    tools.DATA = os.path.join(WORK, "new-" + str(broken)); os.makedirs(os.path.join(tools.DATA, "film"))      # nothing in it yet, as on the first day
+    there = os.path.join(tools.DATA, "film", "x.mp4")
+    with open(there, "wb") as f:
+        f.write(b"film")
+    was = APP.offer
+    if broken:
+        APP.offer = lambda *a: open("/nowhere/at/all")
+    ready_link._wait("film", types.SimpleNamespace(id="a" * 12, title="Tornado", status="live", stop=False, person="Nora", file=lambda e, there=there: there))
+    APP.offer = was
+    m = [x for x in APP.history("Nora")["messages"] if x["parts"][0]["text"] == "Your film is ready, sir: Tornado."]
+    check(name, len(m) == 1 and m[0]["links"] and bool(m[0].get("downloads")) is not broken, APP.history("Nora"))
+    APP._LOGS.clear() if hasattr(APP, "_LOGS") else None
+tools.DATA = full
+os.symlink("/etc/passwd", os.path.join(tools.DATA, "link"))
+check("only files from the hub's own data", [APP.offer("Sam", p, "x") for p in ("/etc/passwd", os.path.join(tools.DATA, "..", "x"), os.path.join(tools.DATA, "link"), tools.DATA)] == [None] * 4)
+check("nobody can put a line of their own into the answer", "\n" not in APP.saved_as('a"\r\nSet-Cookie: x.pdf') and APP.saved_as('a"b.pdf').count('"') == 2)
 
 # ---------------------------------------------------------------- 6. Android shows its own notifications from app 1.1
 SENT = []

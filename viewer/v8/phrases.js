@@ -75,3 +75,15 @@ export function hear(q) {
 /** Without the name of the assistant, wherever it stands: "No Jarvis, it's fine." */
 export const nameless = (q) => String(q).replace(/[,\s]*\b(?:jarvis|jervis)\b[,:]?/gi, " ").trim();
 export const words = (q) => hear(q).split(" ").filter(Boolean);
+
+/** "Pull up the pendulum simulation": which of the saved ones is meant, the best match or null. asks: the sentence, with what was named in ( ) · named: is it about one of these at all · drop: words that say nothing ·
+ *  about(s): the words it is known by · loose: "wave" also finds "waves" */
+export function savedOne(saved, q, asks, { named = () => true, drop, about = (s) => s.title, loose = false }) {
+  const m = asks.exec(hear(q));
+  if (!m || !named(hear(q))) return null;
+  const asked = m[1].split(" ").filter((w) => !drop.split(" ").includes(w));
+  if (!asked.length) return /\blast\b/.test(m[1]) ? saved[0] : null;
+  const score = (s) => { const has = hear(about(s)).split(" "); return asked.filter((w) => has.some((h) => h === w || loose && (h === `${w}s` || `${h}s` === w))).length / asked.length; };
+  const best = [...saved].sort((a, b) => score(b) - score(a))[0];
+  return best && score(best) >= .6 ? best : null;
+}

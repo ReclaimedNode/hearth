@@ -329,9 +329,7 @@
       body.replaceChildren(head, ...(note ? [note] : []), ...listsSection(api, L), ...setupSection(api, d), ...computersSection(api, c), ...appsSection(api, m), ...toolsSection(api, d));
     },
     async badge(api) {
-      const d = await api.get("/api/setup");
-      const n = new Set((d.checklist || []).filter((i) => i.state === "missing").map((i) => i.tool)).size;
-      return n || "";
+      return (await api.get("/api/setup/missing")).missing || "";      // only the number: the whole list is 46 KB
     },
   });
 })();

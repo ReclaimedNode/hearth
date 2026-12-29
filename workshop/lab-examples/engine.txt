@@ -1,0 +1,85 @@
+#title Four-Stroke Engine
+#say This is one cylinder of a petrol engine, cut open. It breathes in, squeezes, burns and breathes out, and only one stroke in four pushes. Slow it down to follow the spark.
+#try slow it down | higher compression | full throttle | hide the block
+#steps the light | crank, rod and piston | valves | the gas | controls
+#code
+//# the light
+const { scene } = LAB.scene({ camera: [4.4, 3.8, 8.6], look: [0, 1.95, 0], fov: 38, bloom: 0.35, drift: 0.25, background: '#06080c' });
+LAB.light('studio', { size: 6 }); LAB.ground({ y: -1.5, color: '#0d0f13', gloss: 0.6, size: 22 });
+const metal = (color, roughness = 0.3) => new THREE.MeshStandardMaterial({ color, metalness: 0.95, roughness });
+const steel = metal('#c3cad4', 0.22), dark = metal('#8a93a1', 0.42), alloy = metal('#dfe3e8', 0.34), brass = metal('#c79a4b', 0.3), V = THREE.Vector3;
+const speed = LAB.slider('speed', { label: 'Engine speed', min: 10, max: 400, value: 60, step: 5, unit: 'rpm' });
+const ratio = LAB.slider('ratio', { label: 'Compression', min: 6, max: 13, value: 10, step: 0.5, unit: ': 1' });
+const gasPedal = LAB.slider('throttle', { label: 'Throttle', min: 0.2, max: 1, value: 0.8, step: 0.05 });
+const shell = LAB.toggle('block', { label: 'Cylinder block', value: true });
+//# crank, rod and piston
+const CRANK = 0.72, ROD = 2.15, BORE = 0.86, TOP = CRANK + ROD + 0.42;
+const mesh = (g, m, parent = scene) => { const x = new THREE.Mesh(g, m); parent.add(x); return x; };
+const turned = (pts, m, parent) => mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 64), m, parent);
+const shaft = new THREE.Group(); scene.add(shaft);
+for (const z of [-0.95, 0.95]) { const j = mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.9, 40), steel, shaft); j.rotation.x = Math.PI / 2; j.position.z = z * 1.05; }
+const web = new THREE.Shape(); web.absarc(0, CRANK, 0.36, 0, Math.PI, false); web.lineTo(-0.42, 0.1); web.lineTo(-0.95, -0.2); web.absarc(0, -0.2, 0.95, Math.PI, 2 * Math.PI, false); web.lineTo(0.42, 0.1); web.closePath();
+const webShape = new THREE.ExtrudeGeometry(web, { depth: 0.2, bevelEnabled: true, bevelSize: 0.035, bevelThickness: 0.035, bevelSegments: 3, curveSegments: 40 });
+for (const z of [-0.52, 0.32]) mesh(webShape, dark, shaft).position.z = z;
+const pin = mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.74, 40), steel, shaft); pin.rotation.x = Math.PI / 2; pin.position.y = CRANK;
+const rod = new THREE.Group(); scene.add(rod);
+const beam = new THREE.Shape(); beam.moveTo(-0.2, 0.25); beam.lineTo(-0.12, ROD - 0.15); beam.lineTo(0.12, ROD - 0.15); beam.lineTo(0.2, 0.25); beam.closePath();
+const groove = new THREE.Path(); groove.moveTo(-0.09, 0.55); groove.lineTo(-0.055, ROD - 0.45); groove.lineTo(0.055, ROD - 0.45); groove.lineTo(0.09, 0.55); groove.closePath(); beam.holes.push(groove);
+mesh(new THREE.ExtrudeGeometry(beam, { depth: 0.14, bevelEnabled: true, bevelSize: 0.025, bevelThickness: 0.03, bevelSegments: 2 }), alloy, rod).position.z = -0.07;
+const eye = (r, w, y) => { const s = new THREE.Shape(); s.absarc(0, 0, r + 0.12, 0, 6.2832); const h = new THREE.Path(); h.absarc(0, 0, r, 0, 6.2832); s.holes.push(h); const e = mesh(new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, curveSegments: 40 }), alloy, rod); e.position.set(0, y, -w / 2); };
+eye(0.245, 0.3, 0); eye(0.16, 0.34, ROD);
+const piston = new THREE.Group(); scene.add(piston);
+turned([[0, 0.34], [0.5, 0.34], [BORE - 0.05, 0.36], [BORE - 0.015, 0.33], [BORE - 0.015, 0.26], [BORE - 0.05, 0.255], [BORE - 0.05, 0.215], [BORE - 0.015, 0.21], [BORE - 0.015, 0.15], [BORE - 0.05, 0.145], [BORE - 0.05, 0.105], [BORE - 0.015, 0.1], [BORE - 0.02, -0.42], [BORE - 0.12, -0.42], [BORE - 0.12, 0.12], [0, 0.16]], alloy, piston);
+for (const y of [0.235, 0.125]) { const ring = mesh(new THREE.TorusGeometry(BORE - 0.025, 0.02, 12, 80), dark, piston); ring.rotation.x = Math.PI / 2; ring.position.y = y; }
+const wrist = mesh(new THREE.CylinderGeometry(0.155, 0.155, 1.4, 32), steel, piston); wrist.rotation.x = Math.PI / 2;
+// the block, cut open towards the viewer
+const block = new THREE.Group(); scene.add(block);
+const cut = (r0, r1, y0, y1, m) => { const s = new THREE.Shape(), a = 0.95; s.absarc(0, 0, r1, a, 2 * Math.PI - a + 0.2, false); s.absarc(0, 0, r0, 2 * Math.PI - a + 0.2, a, true); s.closePath(); const x = mesh(new THREE.ExtrudeGeometry(s, { depth: y1 - y0, bevelEnabled: false, curveSegments: 80 }), m, block); x.rotation.set(-Math.PI / 2, 0, -Math.PI / 2 + 0.45); x.position.y = y0; return x; };
+cut(BORE, BORE + 0.09, CRANK + 0.95, TOP + 0.4, steel);
+for (let i = 0; i < 9; i++) cut(BORE + 0.09, BORE + 0.42, CRANK + 1.1 + i * 0.2, CRANK + 1.18 + i * 0.2, dark);
+cut(0.0, BORE + 0.42, TOP + 0.4, TOP + 0.62, dark);
+//# valves
+const valves = [-1, 1].map((side) => { const g = new THREE.Group(); block.add(g); g.position.set(side * 0.4, TOP + 0.36, 0);
+  turned([[0, 0], [0.3, 0], [0.3, 0.04], [0.1, 0.13], [0.045, 0.24], [0.045, 1.05], [0, 1.05]], side < 0 ? steel : brass, g);
+  const spring = []; for (let i = 0; i <= 160; i++) spring.push(new V(0.13 * Math.cos(i * 0.27), 0.34 + i * 0.0033, 0.13 * Math.sin(i * 0.27)));
+  const coil = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(spring), 200, 0.02, 8), steel, block); coil.position.set(side * 0.4, TOP + 0.34, 0);
+  const cam = mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.2, 48), dark, block), nose = mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.2, 32), dark, cam); cam.rotation.x = Math.PI / 2; cam.position.set(side * 0.4, TOP + 1.63, 0); nose.position.z = 0.19;
+  return { g, cam, coil, side }; });
+const plug = new THREE.Group(); block.add(plug); plug.position.set(0, TOP + 0.4, 0); turned([[0, -0.06], [0.03, -0.06], [0.03, 0.02], [0.1, 0.03], [0.1, 0.3], [0.07, 0.34], [0.07, 0.75], [0, 0.78]], new THREE.MeshStandardMaterial({ color: '#efe9dd', roughness: 0.35 }), plug);
+const spark = new THREE.PointLight('#a9d0ff', 0, 5, 1.6), fire = new THREE.PointLight('#ff8a3a', 0, 9, 1.5); scene.add(spark, fire); spark.position.set(0, TOP + 0.25, 0);
+//# the gas
+const N = 5200, gas = LAB.glow(N, { size: 0.085, brightness: 0.55 }), rnd = LAB.random(4); scene.add(gas);
+const gx = new Float32Array(N), gz = new Float32Array(N), gh = new Float32Array(N), gs = new Float32Array(N);
+for (let i = 0; i < N; i++) { const a = rnd() * 6.2832, r = Math.sqrt(rnd()) * (BORE - 0.06); gx[i] = r * Math.cos(a); gz[i] = r * Math.sin(a); gh[i] = rnd(); gs[i] = rnd(); gas.big[i] = 0.5 + rnd(); }
+let turn = 0.6, y = 0, heatK = 300, bar = 1; const c = new THREE.Color(), crankPin = new V();
+const STROKES = ['Breathing in', 'Squeezing', 'Burning', 'Breathing out'], bump = (x) => Math.pow(Math.max(0, Math.sin(x)), 0.8);
+LAB.step((dt) => { turn = (turn + dt * speed.value * 0.10472) % (4 * Math.PI); });
+LAB.frame((t) => {
+  const s = Math.sin(turn), stroke = Math.floor(turn / Math.PI), part = (turn % Math.PI) / Math.PI;               // 0 at the top, two turns for four strokes
+  crankPin.set(CRANK * s, CRANK * Math.cos(turn), 0); y = crankPin.y + Math.sqrt(ROD * ROD - crankPin.x * crankPin.x);
+  shaft.rotation.z = -turn; rod.position.copy(crankPin); rod.rotation.z = Math.asin(crankPin.x / ROD); piston.position.y = y;
+  const open = [stroke === 0 ? bump(part * Math.PI) : 0, stroke === 3 ? bump(part * Math.PI) : 0];
+  valves.forEach((v, i) => { v.g.position.y = TOP + 0.36 - 0.2 * open[i]; v.cam.rotation.y = -(turn / 2) + (i ? 1.75 : 0.25) * Math.PI; v.coil.scale.y = 1 - 0.25 * open[i]; });
+  const swept = (CRANK + ROD - y) / (2 * CRANK), volume = 1 / (ratio.value - 1) + swept, small = 1 / (ratio.value - 1);
+  const squeeze = (v) => Math.pow((small + 1) / v, 1.33), burn = 1 + 2.9 * gasPedal.value;
+  if (stroke === 0) { heatK = 330; bar = 0.4 + 0.6 * gasPedal.value; } else if (stroke === 1) { bar = gasPedal.value * squeeze(volume); heatK = 330 * Math.pow((small + 1) / volume, 0.33); }
+  else if (stroke === 2) { bar = gasPedal.value * squeeze(volume) * (1 + (burn - 1) * LAB.clamp(part * 12, 0, 1)); heatK = 330 * Math.pow((small + 1) / volume, 0.33) * (1 + (burn - 1) * LAB.clamp(part * 12, 0, 1)); } else { bar = 1.1; heatK = 1000 - 350 * part; }
+  const low = y + 0.36, high = TOP + 0.36, flame = stroke === 2 ? part * 5 : 9;
+  LAB.heat(heatK * 1.15, c);
+  for (let i = 0; i < N; i++) {
+    const stir = 0.05 * (LAB.noise(gx[i] * 3 + t * 2, gh[i] * 4, i % 7) - 0.5), h = low + (high - low) * gh[i], d = Math.hypot(gx[i], high - h, gz[i]);
+    gas.at[3 * i] = gx[i] + stir; gas.at[3 * i + 1] = h; gas.at[3 * i + 2] = gz[i] + stir;
+    const burning = stroke === 2 && d < flame, there = stroke === 0 ? gs[i] < 0.25 + 0.75 * swept : stroke === 3 ? gs[i] < 0.12 + 0.88 * swept : true, b = there ? (burning ? 1.05 - 0.55 * part : stroke === 3 ? 0.16 : 0.2 + 0.1 * (stroke === 1 ? part : 0)) : 0;
+    if (burning) { gas.tint[3 * i] = c.r * b; gas.tint[3 * i + 1] = c.g * b; gas.tint[3 * i + 2] = c.b * b; } else if (stroke === 3) { gas.tint[3 * i] = 0.75 * b; gas.tint[3 * i + 1] = 0.55 * b; gas.tint[3 * i + 2] = 0.45 * b; } else { gas.tint[3 * i] = 0.35 * b; gas.tint[3 * i + 1] = 0.75 * b; gas.tint[3 * i + 2] = 1.2 * b; }
+  }
+  gas.update();
+  spark.intensity = stroke === 1 && part > 0.95 ? 30 : 0; fire.intensity = stroke === 2 ? 22 * gasPedal.value * Math.pow(1 - part, 1.5) : 0; fire.position.set(0, (low + high) / 2, 0.2);
+  block.visible = shell.value;
+});
+//# controls
+LAB.number('Stroke', () => STROKES[Math.min(3, Math.floor(turn / Math.PI))]);
+LAB.number('Pressure', () => bar.toFixed(1) + ' bar');
+LAB.number('Gas temperature', () => Math.round(heatK - 273) + ' °C');
+LAB.number('Best efficiency', () => (100 * (1 - Math.pow(ratio.value, -0.33))).toFixed(0) + ' %');
+LAB.caption('Four strokes, two turns, one push');
+#end

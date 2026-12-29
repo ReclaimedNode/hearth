@@ -27,14 +27,15 @@
 
 Config: /opt/jarvis-family/family.json (or $JARVIS_FAMILY), written by deploy/family_setup.py:
     {"family": "Smith", "public_name": "jarvis.example.com", "host": "0.0.0.0", "port": 4700,
-     "trusted_proxies": ["192.168.1.206"],
+     "trusted_proxies": ["192.168.1.20"],
      "cloudflare_access": {"team_domain": "yourteam.cloudflareaccess.com", "aud": "..."},   (optional, see access_link.py)
      "members": [{"id": "sam", "name": "Sam", "role": "adult", "port": 4701, "secret": "..."}, ...],
-     "database": {"url": "postgresql://jarvis_family_rw@192.168.1.206:5432/jarvis_family", "password": "..."}}
+     "database": {"url": "postgresql://jarvis_family_rw@192.168.1.20:5432/jarvis_family", "password": "..."}}
 Accounts and sessions live in the family database (tables family_accounts, family_sessions, family_limits); without a
 database, in accounts.json next to the config (chmod 600). Standard library only.
 """
 import base64
+import gzip
 import hashlib
 import hmac
 import html
@@ -52,12 +53,15 @@ from http.server import BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import brainstream  # noqa: E402
 import languard  # noqa: E402
+import money  # noqa: E402
 import hub_names  # noqa: E402
 import name_link  # noqa: E402
 import famdb  # noqa: E402
 import access_link  # noqa: E402
 import brainshelf  # noqa: E402
+import kid_limits  # noqa: E402
 import demo_mode  # noqa: E402
 import qrcode_svg  # noqa: E402
 import webguard  # noqa: E402
@@ -80,12 +84,11 @@ PAIRS, PAIR_LOCK, PAIR_LIFE = {}, threading.Lock(), 300     # "sign in a phone" 
 PHONE_FAILS, PHONE_LOG = {}, []              # calling number -> [times of wrong codes]; recent call-in attempts
 PHONE_TRIES, PHONE_BLOCK = 3, 900            # 3 wrong codes -> that number is blocked for 15 minutes
 CODE_LEN = 6
-DEFAULT_CHILD_LIMITS = {"deny_risks": ["send", "spend", "secure"],
-                        "deny_groups": ["hands", "mcp", "missions", "teardown", "transfer", "voice"],
-                        "deny_tools": ["switch_brain", "set_names", "reflex_toggle"]}
-LIMIT_CHOICES = [("send", "Send messages and email for them"), ("spend", "Spend money or make paid calls"),
-                 ("secure", "Locks, garage doors, screen takeover"), ("home", "Lights and switches in the house"),
-                 ("web", "Read web pages and search")]
+DEFAULT_CHILD_LIMITS = kid_limits.kept(kid_limits.START)
+LIMIT_CHOICES = [(k, label, can_ask) for k, label, _, can_ask in kid_limits.FEATURES]
+ASKS, ASK_LOCK = {}, threading.Lock()        # 2.5.0: what children asked the grown-ups for: id -> {"member", "feature", "what", "t"}
+ANSWERED = {}                                # 2.5.1: the newest of them that have an answer: id -> {"by", "yes"}; whoever comes second hears who was first
+ASK_LASTS, ASK_LATELY = 900, {}              # a question is forgotten after a quarter of an hour; member -> [times], at most 20 an hour
 
 
 # ---------------------------------------------------------------------------------------------- config + storage
@@ -225,6 +228,9 @@ class Store:
         "updated_at timestamptz not null default now())",
         "create table if not exists family_member_brains (member text primary key, data text not null, "
         "updated_at timestamptz not null default now())",
+        # what each person's Jarvis has spent on paid brains in a month (2.5.0, money.py)
+        "create table if not exists family_money (member text not null, month text not null, dollars double precision not null default 0, "
+        "updated_at timestamptz not null default now(), primary key (member, month))",
     ]
 
     def __init__(self, cfg, cfg_path=None):
@@ -431,7 +437,7 @@ class Store:
         if self.pg:
             self._db(lambda c: [c.run(f"delete from {t} where member = $1", [mid])
                                 for t in ("family_accounts", "family_sessions", "family_limits", "family_phone", "family_phone_public",
-                                          "family_address", "family_pronoun", "family_brain_access", "family_member_brains")])
+                                          "family_address", "family_pronoun", "family_brain_access", "family_member_brains", "family_money")])
             return
         with self.lock:
             d = self._load()
@@ -603,6 +609,29 @@ class Store:
                                  "on conflict (member) do update set access = excluded.access, updated_by = excluded.updated_by, "
                                  "updated_at = now()", [mid, json.dumps(access), by]))
 
+    def set_job(self, job, name, by):
+        """The household's brain for one job (brainshelf.JOB_NAMES). "" = the one each person is on."""
+        fam = self.brain_access("*") or {}
+        jobs = {j: n for j, n in (fam.get("jobs") or {}).items() if j != job}
+        self.set_brain_access("*", {**fam, "jobs": {**jobs, job: name} if name else jobs}, by)
+
+    def spent(self, month):
+        """-> {member: dollars}"""
+        return {m: float(x) for m, x in self._db(lambda c: c.query("select member, dollars from family_money where month = $1", [month]))} if self.brains_ready() else {}
+
+    def set_spent(self, mid, month, dollars):
+        """The whole of this month so far, as that person's own copy counts it. It never goes down."""
+        self._db(lambda c: c.run("insert into family_money (member, month, dollars) values ($1, $2, cast($3 as double precision)) on conflict (member, month) do update set "
+                                 "dollars = case when excluded.dollars > family_money.dollars then excluded.dollars else family_money.dollars end, updated_at = now()", [mid, month, f"{dollars:.6f}"]))
+
+    def set_money(self, mid, limit, by):
+        """The most that paid brains may cost in a month: for the household ("*") or for one person. None: no limit."""
+        fam = self.brain_access("*") or {}
+        kept = {k: v for k, v in (fam.get("money") or {}).items() if k != mid}
+        if limit is not None:
+            kept[mid] = limit
+        self.set_brain_access("*", {**{k: v for k, v in fam.items() if k != "money"}, **({"money": kept} if kept else {})}, by)
+
     def publish_brains(self):
         """Each person's own sealed copy, made again from the shelf and who may use what. -> {member: default}."""
         if not self.brains_ready():
@@ -616,7 +645,7 @@ class Store:
             secret = str(m.get("secret") or "")
             if len(secret) < 16:
                 continue
-            p = brainshelf.member_payload(shelf, self.brain_access(m["id"]), m["role"], fam.get("default"))
+            p = brainshelf.member_payload(shelf, self.brain_access(m["id"]), m["role"], fam.get("default"), fam.get("jobs"))
             if not p["brains"]:
                 continue
             sealed = brainshelf.seal(secret, p, "member:" + m["id"])
@@ -906,7 +935,7 @@ function go(){const n=new URLSearchParams(location.search).get('next')||'/';loca
 
 ME_JS = r"""(function(){var me=__ME__;try{localStorage.setItem('kg.person',me.name);}catch(e){}
 window.__JARVIS_FAMILY=me;
-function bar(){if(document.getElementById('jvFamily'))return;var b=document.createElement('div');b.id='jvFamily';
+function bar(){if(document.getElementById('jvFamily')||!me.viewing&&/-open\.html$/.test(location.pathname))return;var b=document.createElement('div');b.id='jvFamily';
 b.style.cssText='position:fixed;right:14px;bottom:10px;z-index:2147483000;font:12px -apple-system,system-ui,sans-serif;'+
 'background:rgba(10,14,26,.88);border:1px solid '+(me.viewing?'#f59e0b':'rgba(255,255,255,.14)')+';color:#cbd5e1;border-radius:99px;padding:5px 12px;display:flex;gap:10px;align-items:center';
 var t=document.createElement('span');t.textContent=me.viewing?('Viewing '+me.viewing+"'s Jarvis"):(me.name+(me.role==='child'?'':' · '+me.family));b.appendChild(t);
@@ -931,7 +960,7 @@ FAMILY_JS = r"""(function(){const $=id=>document.getElementById(id);
 $('back').onclick=()=>location.href='/';
 const CHOICES=__CHOICES__;
 async function api(u,b){const r=await fetch(u,b===undefined?{credentials:'same-origin'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),credentials:'same-origin'});
- let d={};try{d=await r.json();}catch(e){} if(!r.ok) throw new Error(d.error||('HTTP '+r.status)); return d;}
+ let d={};try{d=await r.json();}catch(e){} if(!r.ok) throw Object.assign(new Error(d.error||('HTTP '+r.status)),{refused:!!d.refused}); return d;}
 function h(tag,attrs,...kids){const e=document.createElement(tag);for(const [k,v] of Object.entries(attrs||{})){if(k==='text')e.textContent=v;else if(k==='style')e.style.cssText=v;else if(k.startsWith('on'))e[k]=v;else e.setAttribute(k,v);}
  for(const k of kids) if(k) e.appendChild(typeof k==='string'?document.createTextNode(k):k); return e;}
 function when(t){return t?new Date(t*1000).toLocaleString():'';}
@@ -972,6 +1001,9 @@ async function change(body,doing,at){at=at||'note';if(busy)return;$('err').textC
  else{if(at!=='note'){const n3=$(at);if(n3){n3.className='';n3.style.color='#fca5a5';n3.textContent='Not saved: '+(end.error||'the server stopped with an error')+'.';return;}}$('err').textContent='That was not done: '+(end.error||'the server stopped with an error')+'.';}}
 async function load(){$('err').textContent='';let d;try{d=await api('/frontdoor/api/family');}catch(e){$('err').textContent=e.message;throw e;}
  const list=$('list');list.textContent='';
+ for(const a of d.asks||[]){const go=y=>async()=>{try{await api('/frontdoor/api/ask',{id:a.id,yes:y});}catch(e){$('err').textContent=e.message;}load();};
+  list.appendChild(h('div',{class:'row',style:'padding:12px 0;border-bottom:1px solid rgba(255,255,255,.12)'},h('span',{text:a.child+' asks for this: '+a.label+(a.what?' (“'+a.what+'”)':'')+'.'}),
+   h('button',{text:'Yes, for '+(a.minutes===60?'an hour':a.minutes+' minutes'),onclick:go(true)}),h('button',{class:'ghost',text:'Not now',onclick:go(false)})));}
  if(d.single) $('back').textContent='Back';
  if(!shown&&d.members.length)shown=new Set(d.members.filter(m=>m.me||d.members.length<2).map(m=>m.id));
  for(const m of d.members){const box=h('div',{id:'of-'+m.id}),whole=h('div',{style:'border-bottom:1px solid rgba(255,255,255,.12);padding:12px 0'}),
@@ -1026,10 +1058,12 @@ async function load(){$('err').textContent='';let d;try{d=await api('/frontdoor/
   const firstName=m.name.split(' ')[0];
   if(m.address)pick('Jarvis calls '+(m.me?'me':m.name)+':',m.address,[['sir','sir'],['maam',"ma'am"],['name',firstName+' (their name)'],['none','no title']],v=>api('/frontdoor/api/address',{member:m.id,form:v}));
   if(m.pronoun)pick('When he talks about '+(m.me?'me':m.name)+', he says:',m.pronoun,[['he','he'],['she','she'],['name','just '+firstName]],v=>api('/frontdoor/api/pronoun',{member:m.id,who:v}));
-  if(m.limits){const lim=h('div',{style:'margin-top:10px'},h('p',{text:'What '+m.name+"'s Jarvis may do:",style:'margin:0 0 4px'}));
-   for(const [key,label] of CHOICES){const cb=h('input',{type:'checkbox'});cb.checked=!!m.limits.allowed[key];
-    cb.onchange=async()=>{const allowed=Object.assign({},m.limits.allowed,{[key]:cb.checked});try{await api('/frontdoor/api/limits',{member:m.id,allowed});m.limits.allowed=allowed;}catch(e){$('err').textContent=e.message;cb.checked=!cb.checked;}};
-    lim.appendChild(h('label',{class:'chk'},cb,label));}
+  if(m.limits){const lim=h('div',{class:'levels',style:'margin-top:10px'},h('p',{text:'What '+m.name+"'s Jarvis may do. “Ask” sends you a Yes and No first, and a yes holds for a while.",style:'margin:0 0 4px'}));
+   for(const [key,label,ask] of CHOICES){const said=h('span',{class:'ok'}),sel=h('select',{'aria-label':label,style:'width:134px;margin:0;padding:6px 8px;border-radius:8px;background:#0b1220;color:#e9fbff;border:1px solid rgba(255,255,255,.2)'});
+    for(const [v,t] of [['allow','Allow'],['ask','Ask a grown-up'],['off','Off']]){if(v==='ask'&&!ask)continue;const o=h('option',{value:v,text:t});if(v===m.limits.levels[key])o.selected=true;sel.appendChild(o);}
+    const until=m.limits.until[key];if(until)said.textContent='allowed until '+new Date(until*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+    sel.onchange=async()=>{said.textContent='';try{await api('/frontdoor/api/limits',{member:m.id,levels:{[key]:sel.value}});m.limits.levels[key]=sel.value;said.textContent='Saved. Within a minute.';}catch(e){$('err').textContent=e.message;sel.value=m.limits.levels[key];}};
+    lim.appendChild(h('div',{class:'row',style:'margin-top:6px;align-items:center'},sel,h('span',{text:label}),said));}
    box.appendChild(lim);}
   if(m.phone){const p=m.phone,ph=h('div',{style:'margin-top:10px'});
    ph.appendChild(h('p',{text:'Calling Jarvis at '+d.phone_number+': '+(p.code?(p.must_change?'using the old 4-digit PIN for now. Pick a 6-digit code.':'code set.'):'no code yet.'),style:'margin:0 0 4px'+(p.must_change||!p.code?';color:#fde68a':'')}));
@@ -1127,6 +1161,7 @@ async function backup(state){const doing='Switching the nightly backup '+state+'
 function form(it,was){const f=h('div',{'data-form':it.id,style:'padding:10px 0 14px'}),ins={};f.appendChild(h('p',{text:it.how,style:'margin:0 0 6px;font-size:13px'}));
  for(const x of it.fields){let e;const v=was&&was.values[x.key]!==undefined?was.values[x.key]:x.value;
   if(x.kind==='tick'){e=h('input',{type:'checkbox'});e.checked=!!v;f.appendChild(h('label',{class:'chk'},e,x.label));}
+  else if(x.kind==='choice'){e=h('select',{style:SEL,'aria-label':it.label+': '+x.label});for(const [o,t] of x.options)e.appendChild(h('option',{value:o,text:t}));e.value=v||x.options[0][0];f.appendChild(h('label',{text:x.label,style:'margin-top:8px'}));f.appendChild(e);}
   else{e=h('input',{type:x.secret?'password':'text',autocomplete:x.secret?'new-password':'off',spellcheck:'false',autocapitalize:'off',maxlength:'2000',placeholder:x.secret&&x.set?'set (leave empty to keep it)':x.hint||''});e.value=v||'';e.setAttribute('aria-label',it.label+': '+x.label);
    f.appendChild(h('label',{text:x.label,style:'margin-top:8px'}));f.appendChild(e);}
   ins[x.key]=e;}
@@ -1172,7 +1207,33 @@ async function brains(){const d=await api('/frontdoor/api/brains');const admin=$
  for(const b of d.brains){t.appendChild(h('tr',{},h('td',{text:b.name+(b.label?' — '+b.label:'')}),h('td',{text:b.model}),h('td',{text:b.base_url}),
    h('td',{text:b.has_key?'set':'none'}),d.look?null:h('td',{},h('a',{href:'#',text:'edit',onclick:e=>{e.preventDefault();form(b);}}),' · ',
    h('a',{href:'#',text:'remove',onclick:e=>{e.preventDefault();if(confirm('Take '+b.name+' off the shelf? Nobody\'s Jarvis can use it after that.'))save('/frontdoor/api/brains/remove',{name:b.name},'Removed.');}}))));}
- box.appendChild(t);if(d.look){if(CAN)think(box);tabs();return;}
+ box.appendChild(t);
+ const marks=h('div',{id:'marks',style:'margin-top:12px'});box.appendChild(marks);
+ api('/exam/grades').then(g=>{if(!g.brains)return;const C={good:'#6ee7b7',limits:'#fcd34d',no:'#fca5a5'},W={good:'Good',limits:'With limits',no:'Not recommended'};
+  const HEAD={speed:'Speed',talk:'House',memory:'Long texts',pictures:'Pictures',lab:'Lab',bench:'Bench',still:'Making pictures',film:'Making films'};
+  const table=(first,rows,jobs)=>{const gt=h('table');gt.appendChild(h('tr',{},h('th',{text:first}),...jobs.map(j=>h('th',{text:HEAD[j.id]||j.label,title:j.label})),h('th',{text:''})));
+   for(const b of rows){const tr=h('tr',{},h('td',{},b.label,b.jobs?'':h('div',{text:b.cloud?'Cloud, paid':'Local',style:'font-size:12px;color:'+(b.cloud?'#fcd34d':'#6ee7b7')}),...(b.hints||[]).map(x=>h('div',{text:x,style:'font-size:12px;color:#fcd34d;max-width:260px'}))));
+    if(!b.grades)tr.appendChild(h('td',{colspan:String(jobs.length),text:b.why||'Not checked yet',style:'color:#8a96ad'}));
+    else for(const j of jobs){const x=b.grades.jobs[j.id];tr.appendChild(h('td',{text:x?W[x.grade]:'Not checked',title:x?x.detail||'':'',style:'font-size:13px;color:'+(x?C[x.grade]:'#8a96ad')}));}
+    tr.appendChild(h('td',{},b.why?'':h('a',{href:'/#exam='+encodeURIComponent(b.name),text:b.grades?'check again':'check'})));gt.appendChild(tr);}
+   return gt;};
+  marks.appendChild(h('h3',{text:'What each brain is good for',style:'margin:0 0 4px'}));marks.appendChild(h('p',{text:'A small model talks well and may still not manage a simulation. The check gives it short tasks of every kind and measures the results. Rest the mouse on a result to see why.',style:'margin:0 0 6px'}));
+  marks.appendChild(table('Brain',g.brains.filter(b=>!b.jobs),g.jobs));for(const b of g.brains.filter(b=>b.jobs))marks.appendChild(table('Programs',[b],b.jobs));}).catch(()=>{});
+ if(d.look){if(CAN)think(box);tabs();return;}
+ // which brain does which job. The server refuses one that did badly in its check, unless one says so
+ const must=async(u,b,msg)=>{said.textContent='';$('err').textContent='';try{await api(u,b);}catch(e){if(!e.refused){$('err').textContent=e.message;return brains();}if(!confirm(e.message+'\n\nUse it anyway?'))return brains();try{await api(u,{...b,force:true});}catch(x){$('err').textContent=x.message;}}await brains();const s2=$('brains-said');if(s2)s2.textContent=msg;};
+ const G={good:' · good',limits:' · works, with limits',no:' · not recommended','':' · not checked'},jb=h('div',{id:'brain-jobs',style:'margin-top:12px'},h('h3',{text:'Which brain does which job',style:'margin:0 0 4px'}));box.appendChild(jb);
+ for(const j of d.jobs){const s=h('select',{style:SEL,'aria-label':j.label},h('option',{value:'',text:'the one each person is on'}));for(const b of d.brains)s.appendChild(h('option',{value:b.name,text:(b.label||b.name)+G[j.grades[b.name]||'']}));s.value=j.brain;
+  s.onchange=()=>must('/frontdoor/api/brains/job',{job:j.id,brain:s.value},'Saved. Within a minute.');jb.appendChild(h('div',{class:'row',style:'margin-top:8px'},h('span',{text:j.label,style:'min-width:210px'}),s));}
+ const top=d.jobs.filter(j=>j.best&&j.best!==j.brain);
+ if(d.jobs.some(j=>j.best))jb.appendChild(h('div',{class:'row',style:'margin-top:8px'},h('button',{class:'ghost',text:top.length?'Use the best one for each':'The best one does each job already',disabled:!top.length,onclick:async()=>{for(const j of top)await api('/frontdoor/api/brains/job',{job:j.id,brain:j.best}).catch(e=>{$('err').textContent=e.message;});await brains();const s2=$('brains-said');if(s2)s2.textContent='Saved. Within a minute.';}})));
+ jb.appendChild(h('p',{text:'Children stay on their default brain. The best one is found among those that were checked; a paid one is never chosen by itself.',style:'margin:6px 0 0;font-size:13px'}));
+ // what paid ones may cost in a month
+ const M=d.money||{limits:{},spent:{}},usd=n=>'$'+(Number(n)||0).toFixed(2),all=Object.values(M.spent).reduce((a,b)=>a+b,0),mb=h('div',{id:'brain-money',style:'margin-top:12px'},h('h3',{text:'What paid brains may cost',style:'margin:0 0 4px'}));box.appendChild(mb);
+ const cap=(id,label,spent)=>{const i=h('input',{inputmode:'decimal',placeholder:'no limit',value:M.limits[id]??'',style:'width:110px;margin:0','aria-label':'Limit for '+label});i.onchange=()=>save('/frontdoor/api/brains/money',{member:id,limit:i.value},'Saved.');
+  mb.appendChild(h('div',{class:'row',style:'margin-top:8px'},h('span',{text:label,style:'min-width:210px'}),i,h('span',{text:usd(spent)+' this month',style:'font-size:13px;opacity:.8'})));};
+ cap('*','The household, a month',all);for(const p of d.people)cap(p.id,p.name,M.spent[p.id]);
+ mb.appendChild(h('p',{text:'In dollars, counted roughly. When a limit is reached, a brain at home answers instead, if there is one. Set a limit at the paid service too: that is the only one that can\'t be missed.',style:'margin:6px 0 0;font-size:13px'}));
  const fbox=h('div',{style:'margin-top:8px'});box.appendChild(fbox);
  function form(b){fbox.textContent='';b=b||{};const name=h('input',{placeholder:'name (e.g. qwen)',value:b.name||'',maxlength:'32'});if(b.name)name.disabled=true;
   const label=h('input',{placeholder:'label (what people see)',value:b.label||'',maxlength:'80'}),url=h('input',{placeholder:'the server\'s address, ending in /v1',value:b.base_url||''}),
@@ -1181,19 +1242,25 @@ async function brains(){const d=await api('/frontdoor/api/brains');const admin=$
    key=h('input',{type:'password',autocomplete:'off',placeholder:b.name?(b.has_key?'key: leave empty to keep the one set':'key (none set)'):'key (leave empty if the server needs none)'}),
    extra=h('input',{placeholder:'extra settings as JSON, e.g. {"reasoning_effort": "none"}',value:b.extra_body?JSON.stringify(b.extra_body):''}),
    ctx=h('input',{inputmode:'numeric',placeholder:'as its server was started (empty: 32768)',value:b.context||''}),
-   most=h('input',{inputmode:'numeric',placeholder:'empty: 12000',value:b.max_output||''});
-  apiSel.value=b.api||'openai';
-  for(const x of [name,label,url,model,key,extra]){x.style.marginTop='6px';x.setAttribute('aria-label',x.placeholder);}ctx.style.marginTop=most.style.marginTop='5px';
-  fbox.appendChild(h('div',{},name,label,url,model,h('div',{class:'row',style:'margin-top:6px'},apiSel),key,extra,h('label',{},'Context size, in tokens',ctx),h('label',{},'Longest answer, in tokens',most),
+   most=h('input',{inputmode:'numeric',placeholder:'empty: 12000',value:b.max_output||''}),
+   heat=h('input',{inputmode:'decimal',placeholder:'0 to 2; empty: 0.6 (many large models want 1.0: see the model\'s page)',value:b.making_temperature??''}),
+   place=h('select',{style:SEL},h('option',{value:'',text:'Worked out from its address'}),h('option',{value:'cloud',text:'In the cloud, paid (its address at home is only a router, LiteLLM for example)'})),
+   price=h('input',{placeholder:'dollars for a million tokens in / out (/ sent before), e.g. 4 / 20 / 0.4; empty: worked out for Claude, guessed high for others',value:(b.price||[]).join(' / ')}),
+   spare=h('select',{style:SEL},h('option',{value:'',text:'It steps in for those who may use it'}),h('option',{value:'all',text:'It steps in for everyone, children too'}),h('option',{value:'no',text:'It never steps in'})),
+   effort=h('input',{placeholder:'none, low, medium, high or max; empty: low. Or a number (1 to 100), for a model that counts it so',value:b.making_effort??''});
+  apiSel.value=b.api||'openai';place.value=b.where||'';spare.value=b.spare||'';for(const x of [place,spare]){x.style.width='100%';x.style.marginTop='5px';}price.style.marginTop='5px';
+  for(const x of [name,label,url,model,key,extra]){x.style.marginTop='6px';x.setAttribute('aria-label',x.placeholder);}ctx.style.marginTop=most.style.marginTop=heat.style.marginTop=effort.style.marginTop='5px';
+  fbox.appendChild(h('div',{},name,label,url,model,h('div',{class:'row',style:'margin-top:6px'},apiSel),key,extra,h('label',{},'Local or cloud',place),h('label',{},'If it is paid: what it costs',price),h('label',{},'When another brain can\'t be reached (only one at home steps in)',spare),h('label',{},'Context size, in tokens',ctx),h('label',{},'Longest answer, in tokens',most),
+   h('label',{},'When it makes something (3D, simulations, parts): temperature',heat),h('label',{},'When it has to think something over (simulations, parts): how hard, to begin with',effort),
    h('div',{class:'row',style:'margin-top:8px'},h('button',{text:b.name?'Save '+b.name:'Add brain',onclick:()=>save('/frontdoor/api/brains/save',
-    {name:name.value,label:label.value,base_url:url.value,model:model.value,api:apiSel.value,api_key:key.value,extra_body:extra.value,context:ctx.value,max_output:most.value},'Saved.')}),
+    {name:name.value,label:label.value,base_url:url.value,model:model.value,api:apiSel.value,api_key:key.value,extra_body:extra.value,context:ctx.value,max_output:most.value,making_temperature:heat.value,making_effort:effort.value,where:place.value,price:price.value,spare:spare.value},'Saved.')}),
     h('button',{class:'ghost',text:'Cancel',onclick:()=>{fbox.textContent='';fbox.appendChild(addBtn);}}))));}
  const addBtn=h('button',{class:'ghost',text:'Add a brain',onclick:()=>form(null)});fbox.appendChild(addBtn);
  const who=h('div',{style:'margin-top:12px'},h('h3',{text:'Who uses which brain',style:'margin:0 0 6px'}));box.appendChild(who);
  const pick=(cur,on)=>{const s=h('select',{style:SEL});for(const b of d.brains){const o=h('option',{value:b.name,text:b.label||b.name});if(b.name===cur)o.selected=true;s.appendChild(o);}s.onchange=()=>on(s.value);return s;};
  for(const p of d.people){const row=h('div',{style:'margin:8px 0'});
   row.appendChild(h('div',{class:'row'},h('strong',{text:p.name}),h('span',{class:'pill',text:p.role}),h('span',{text:'starts on'}),
-   pick(p.default,v=>save('/frontdoor/api/brains/access',{member:p.id,default:v,brains:p.brains},p.name+"'s default saved."))));
+   pick(p.default,v=>must('/frontdoor/api/brains/access',{member:p.id,default:v,brains:p.brains},p.name+"'s default saved."))));
   if(p.role==='child') row.appendChild(h('p',{text:'Children stay on their default brain.',style:'margin:4px 0 0;opacity:.75'}));
   else{const cks=h('div',{class:'row',style:'flex-wrap:wrap;margin-top:4px'});
    for(const b of d.brains){const cb=h('input',{type:'checkbox'});cb.checked=p.brains.includes(b.name);cb.disabled=b.name===p.default;
@@ -1203,7 +1270,7 @@ async function brains(){const d=await api('/frontdoor/api/brains');const admin=$
    row.appendChild(cks);}
   who.appendChild(row);}
  who.appendChild(h('div',{class:'row',style:'margin-top:8px'},h('span',{text:'Someone added later starts on'}),
-  pick(d.family_default,v=>save('/frontdoor/api/brains/access',{member:'*',default:v},'Saved.'))));
+  pick(d.family_default,v=>must('/frontdoor/api/brains/access',{member:'*',default:v},'Saved.'))));
  box.appendChild(h('span',{class:'ok',id:'brains-said'}));tabs();}
 load().catch(()=>{});})();"""
 
@@ -1362,6 +1429,9 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
         if self.headers.get("Content-Length", "0") not in ("0", "") and getattr(self, "_read_for", None) is not self.headers:
             self.close_connection = True                # an unread body would be taken for the next request on this connection
         self.send_response(code)
+        if len(body) > 4000 and ctype.startswith(("text/html", "text/css", "text/javascript")) and "gzip" in str(self.headers.get("Accept-Encoding") or "").lower():
+            body = gzip.compress(body, 5, mtime=0)         # our own fixed pages; answers with data in them go as they are
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -1445,6 +1515,12 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
             return self.phone_route_api()
         if path == "/frontdoor/phone/check" and self.command == "POST":
             return self.phone_check_api()
+        if path == "/frontdoor/money" and self.command == "POST":
+            return self.money_api()
+        if path in ("/frontdoor/service/ask", "/frontdoor/service/answer") and self.command == "POST":
+            return self.kid_api(path)
+        if path.startswith("/kid_"):                      # between the sign-in and the copies only (kid_link.py)
+            return self.json_reply(404, {"error": "not found"})
         if path == "/frontdoor/style.css":
             return self.reply(200, STYLE, "text/css; charset=utf-8")
         if path == "/frontdoor/login.js":
@@ -1508,6 +1584,43 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
             print(f"[door] phone route failed: {e}", flush=True)
             return self.reply(200, "no")
         return self.reply(200, f"ok {info}" if res == "ok" else res)
+
+    def own_copy(self):
+        """Whose copy on this machine is calling, by the secret that came with it; else None."""
+        told = str(self.headers.get("X-Jarvis-Door") or "").encode()
+        if self.client_address[0] not in ("127.0.0.1", "::1") or self.forwarded():
+            return None
+        return next((m for m in self.server.cfg.get("members", []) if len(str(m.get("secret") or "")) >= 16 and hmac.compare_digest(told, str(m["secret"]).encode())), None)
+
+    def money_api(self):
+        """2.5.0: a person's own copy says what it has spent on paid brains this month, and hears the limits and what the others spent (money.py)."""
+        m, st = self.own_copy(), self.server.store
+        d = self.read_json() if m else None
+        if not m:
+            return self.json_reply(403, {"error": "no"})
+        month, spent = str((d or {}).get("month")), (d or {}).get("spent")
+        if not re.fullmatch(r"\d{4}-\d\d", month) or isinstance(spent, bool) or not isinstance(spent, (int, float)) or not 0 <= spent < 1e6:
+            return self.json_reply(400, {"error": "send the month and what was spent"})
+        if not st.brains_ready():
+            return self.json_reply(200, {})
+        if spent > 0:
+            st.set_spent(m["id"], month, spent)
+        limits, there = (st.brain_access("*") or {}).get("money") or {}, st.spent(month)
+        return self.json_reply(200, {"limit": limits.get("*"), "my_limit": limits.get(m["id"]), "mine": round(there.get(m["id"], 0), 6), "others": round(sum(v for k, v in there.items() if k != m["id"]), 6)})
+
+    def kid_api(self, path):
+        """2.5.0: a child's copy asks for a feature, a grown-up's copy answers (kid_link.py)."""
+        m = self.own_copy()
+        d = self.read_json() if m else None
+        if not m:
+            return self.json_reply(403, {"error": "no"})
+        if d is None:
+            return self.json_reply(400, {"error": "send JSON"})
+        if path.endswith("/ask"):
+            answer, code = child_asks(self.server.cfg, self.server.store, m, d.get("feature"), d.get("what"))
+        else:
+            answer, code = answer_child(self.server.cfg, self.server.store, m, d.get("id"), d.get("yes") is True)
+        return self.json_reply(code, answer)
 
     def phone_check_api(self):
         """2.2.1: a person's own Jarvis asks whether what was keyed in on a call is that person's phone code (phone_code.py). Only from this machine, and
@@ -1669,7 +1782,8 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
                        "can_pair": m["id"] == me["id"] or m["role"] == "child",
                        "devices": st.devices(m["id"]) if mine else None}
                 if m["role"] == "child":
-                    row["limits"] = {"allowed": allowed_from(st.limits(m["id"]))}
+                    lim = st.limits(m["id"])
+                    row["limits"] = {"levels": kid_limits.levels_of(lim), "until": {k: t for k, t in kid_limits.clean_until((lim or {}).get("until")).items() if t > time.time()}}
                 if master and i:                          # 1.14.0: Home Assistant on / off / never chosen (None), a master's to see
                     row["house"] = m["house"] if isinstance(m.get("house"), bool) else None
                     # 1.29.0: the household's app connections (names only), each on or off for this person. Never chosen:
@@ -1689,7 +1803,10 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
                 out.append(row)
             mine = {x["id"] for x in cfg["members"] if x["id"] == me["id"] or x["role"] == "child"}
             log = [dict(e) for e in PHONE_LOG if e["member"] in mine or e["member"] is None][-12:]
-            return self.json_reply(200, {"family": cfg.get("family"), "members": out, "phone_number": cfg.get("phone_number") or "",
+            names = {x["id"]: x["name"] for x in cfg["members"]}
+            return self.json_reply(200, {"family": cfg.get("family"), "members": out, "asks": [
+                {"id": a["id"], "child": names.get(a["member"], a["member"]), "label": kid_limits.LABEL[a["feature"]], "what": a["what"], "minutes": kid_limits.minutes(a["feature"])}
+                for a in asks()], "phone_number": cfg.get("phone_number") or "",
                                          "phone_log": log[::-1], "phone_blocked": phone_blocked() if cfg.get("phone_number") else [],
                                          "assistant": st.assistant(), "master": master, "brain_keeper": brain_keeper(cfg, me),
                                          "changes": change_state(cfg, getattr(self.server, "cfg_path", None)) if master else None})
@@ -1725,6 +1842,13 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
                 return self.json_reply(404, {"error": "That number isn't blocked."})
             print(f"[door] {me['id']} unblocked a calling number", flush=True)
             return self.json_reply(200, {"ok": True})
+        if path == "/frontdoor/api/ask":                      # yes or no to what a child asked for (2.5.0): any grown-up
+            if not isinstance(d.get("yes"), bool):
+                return self.json_reply(400, {"error": "yes or no?"})
+            answer, code = answer_child(cfg, st, me, d.get("id"), d["yes"])
+            if code == 200:
+                tell_copy(me, "/kid_done", {"id": str(d["id"]), "by": me["name"], "yes": d["yes"]})
+            return self.json_reply(code, answer)
         m = member(cfg, d.get("member"))
         if not m:
             return self.json_reply(404, {"error": "no such person"})
@@ -1786,7 +1910,9 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
         if path == "/frontdoor/api/limits":
             if m["role"] != "child":
                 return self.json_reply(400, {"error": "limits are for children"})
-            lim = limits_from(d.get("allowed") or {})
+            lim = change_levels(st.limits(m["id"]), d["levels"]) if "levels" in d else limits_from(d.get("allowed") or {})
+            if lim is None:
+                return self.json_reply(400, {"error": "Choose allow, ask or off."})
             st.set_limits(m["id"], lim, me["id"])
             return self.json_reply(200, {"ok": True, "limits": lim})
         if path == "/frontdoor/api/phone":
@@ -1894,7 +2020,8 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
                 names, default = brainshelf.for_person(shelf, st.brain_access(m["id"]), m["role"], fam.get("default"))
                 people.append({"id": m["id"], "name": m["name"], "role": m["role"], "brains": names, "default": default})
             return self.json_reply(200, {"enabled": True, "brains": [dict(brainshelf.public(b), name=n) for n, b in shelf.items()],
-                                         "people": people, "family_default": fam.get("default")})
+                                         "people": people, "family_default": fam.get("default"), "money": {"month": money.month(), "limits": fam.get("money") or {}, "spent": st.spent(money.month())}, "jobs": [{"id": j, "label": label, "brain": n if (n := (fam.get("jobs") or {}).get(j)) in shelf else "",
+                                                                                                    "best": brainshelf.best(shelf, j, brainstream.is_cloud), "grades": {b: brainshelf.grade(shelf[b], j).get("grade", "") for b in shelf}} for j, label in brainshelf.JOB_NAMES.items()]})
         d = self.read_json() if self.command == "POST" else None
         if d is None:
             return self.json_reply(400, {"error": "send JSON"})
@@ -1904,7 +2031,27 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
                 shelf = st.shelf()
                 st.set_brain(name, brainshelf.clean_brain(d, shelf.get(name)), me["id"])
                 if not (st.brain_access("*") or {}).get("default"):
-                    st.set_brain_access("*", {"default": name}, me["id"])
+                    st.set_brain_access("*", {**(st.brain_access("*") or {}), "default": name}, me["id"])
+            elif path == "/frontdoor/api/brains/grade":            # the result of a check, for everybody who uses that brain
+                name, shelf = str(d.get("name") or ""), st.shelf()
+                g = brainshelf.clean_grades(d.get("grades"))
+                if name not in shelf or g["mark"] != brainshelf.mark(shelf[name]):
+                    return self.json_reply(409, {"error": "That result belongs to another model."})
+                st.set_brain(name, dict(shelf[name], grades=g), me["id"])
+            elif path == "/frontdoor/api/brains/job":              # which brain does which job. One that did badly in its check only with "force"
+                job, name, shelf = str(d.get("job") or ""), str(d.get("brain") or ""), st.shelf()
+                if job not in brainshelf.JOB_NAMES or (name and name not in shelf):
+                    return self.json_reply(400, {"error": "Choose a brain from the shelf."})
+                if name and d.get("force") is not True and brainshelf.refused(shelf[name], job):
+                    return self.json_reply(409, {"error": brainshelf.refused(shelf[name], job), "refused": True})
+                st.set_job(job, name, me["id"])
+            elif path == "/frontdoor/api/brains/money":            # the most that paid ones may cost in a month
+                who, typed = str(d.get("member") or "*"), str(d.get("limit") if d.get("limit") is not None else "").strip()
+                if who != "*" and not member(cfg, who):
+                    return self.json_reply(404, {"error": "no such person"})
+                if typed and money.amount(typed) is None:
+                    return self.json_reply(400, {"error": "Type an amount in dollars, for example 20. Empty: no limit."})
+                st.set_money(who, money.amount(typed) if typed else None, me["id"])
             elif path == "/frontdoor/api/brains/remove":
                 name = str(d.get("name") or "")
                 shelf = st.shelf()
@@ -1928,12 +2075,15 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
                 default = str(d.get("default") or "")
                 if default not in shelf:
                     return self.json_reply(400, {"error": "Choose a default brain from the shelf."})
+                was = (st.brain_access(m["id"]) or {}).get("default")
+                if default != was and d.get("force") is not True and brainshelf.refused(shelf[default], "talk"):
+                    return self.json_reply(409, {"error": brainshelf.refused(shelf[default], "talk"), "refused": True})
                 names = [n for n in (d.get("brains") or []) if n in shelf] if isinstance(d.get("brains"), list) else []
                 if default not in names:
                     names.insert(0, default)
                 if m["role"] == "child":
                     names = [default]                       # children stay on their default
-                st.set_brain_access(m["id"], {"brains": names, "default": default} if m["id"] != "*" else {"default": default}, me["id"])
+                st.set_brain_access(m["id"], {"brains": names, "default": default} if m["id"] != "*" else {**(st.brain_access("*") or {}), "default": default}, me["id"])
             else:
                 return self.json_reply(404, {"error": "no such thing"})
         except brainshelf.ShelfError as e:
@@ -2073,6 +2223,8 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
         if inject and self.command == "GET" and "text/html" in str(self.headers.get("Accept") or ""):
             # a page depends on who is signed in (and whose Jarvis they are viewing): never answer it from the cache
             headers = {k: v for k, v in headers.items() if k.lower() not in ("if-none-match", "if-modified-since")}
+        if self.command == "GET" and "gzip" in str(self.headers.get("Accept-Encoding") or "").lower():
+            headers["Accept-Encoding"] = "gzip"            # 2.5.0: scripts come packed (never a page: this door writes into those)
         cookies = [c for c in str(self.headers.get("Cookie") or "").split(";") if c.strip() and not c.strip().startswith(COOKIE + "=")]
         if cookies:
             headers["Cookie"] = ";".join(cookies).strip()
@@ -2094,7 +2246,7 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
                                                   "Try again in a minute.", "code": "jarvis_down"})
         ctype = r.getheader("Content-Type") or ""
         out_headers = [(k, v) for k, v in r.getheaders() if k.lower() not in HOP]
-        page = inject and self.command == "GET" and ctype.startswith("text/html") and r.status == 200
+        page = inject and self.command == "GET" and ctype.startswith("text/html") and r.status == 200 and "sandbox" not in (r.getheader("Content-Security-Policy") or "")      # (a sealed room refuses it)
         if page:
             data = r.read()
             conn.close()
@@ -2146,22 +2298,91 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
         return None
 
 
-def allowed_from(lim):
-    lim = lim if lim is not None else DEFAULT_CHILD_LIMITS
-    risks, groups = set(lim.get("deny_risks") or []), set(lim.get("deny_groups") or [])
-    return {"send": "send" not in risks, "spend": "spend" not in risks, "secure": "secure" not in risks,
-            "home": "home" not in groups, "web": "web" not in groups}
-
-
 def limits_from(allowed):
-    lim = json.loads(json.dumps(DEFAULT_CHILD_LIMITS))
-    risks, groups = set(lim["deny_risks"]), set(lim["deny_groups"])
-    for k in ("send", "spend", "secure"):
-        (risks.discard if allowed.get(k) else risks.add)(k)
-    for k in ("home", "web"):
-        (groups.discard if allowed.get(k) else groups.add)(k)
-    lim["deny_risks"], lim["deny_groups"] = sorted(risks), sorted(groups)
-    return lim
+    """The five yes/no switches there were before 2.5.0 (a page that is still open from then sends them)."""
+    return kid_limits.kept({k: "allow" if allowed.get(k) else "off" for k in ("send", "spend", "secure", "home", "web")})
+
+
+def change_levels(lim, changes):
+    """-> what to keep for a child after a grown-up changed some switches, or None when that isn't a choice there is."""
+    if not isinstance(changes, dict) or not changes or any(
+            k not in kid_limits.KEYS or v not in kid_limits.LEVELS or (v == "ask" and k not in kid_limits.CAN_ASK) for k, v in changes.items()):
+        return None
+    until = kid_limits.clean_until((lim or {}).get("until"))
+    return kid_limits.kept({**kid_limits.levels_of(lim), **changes}, {k: t for k, t in until.items() if k not in changes})
+
+
+def tell_copy(m, path, body):
+    """A word from the sign-in to one person's own copy, in the background."""
+    def go():
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", int(m["port"]), timeout=10)
+            c.request("POST", path, body=json.dumps(body), headers={"X-Jarvis-Door": m["secret"], "Content-Type": "application/json"})
+            c.getresponse().read()
+            c.close()
+        except (OSError, http.client.HTTPException):
+            print(f"[door] {m['id']}'s copy was not told ({path})", flush=True)
+    threading.Thread(target=go, daemon=True, name="tell").start()
+
+
+def asks():
+    """The children's questions that are still open, the newest first."""
+    now = time.time()
+    with ASK_LOCK:
+        for k in [k for k, v in ASKS.items() if now - v["t"] > ASK_LASTS]:
+            ASKS.pop(k)
+        return sorted(({"id": k, **v} for k, v in ASKS.items()), key=lambda v: -v["t"])
+
+
+def child_asks(cfg, store, m, feature, what):
+    """A child's own copy asks for a feature. -> (answer, HTTP code)"""
+    if m["role"] != "child" or feature not in kid_limits.CAN_ASK:
+        return {"error": "no"}, 403
+    lim = store.limits(m["id"])
+    if kid_limits.level(kid_limits.effective(lim if lim is not None else DEFAULT_CHILD_LIMITS), feature) != "ask":
+        return {"error": "That was changed a moment ago. Try it again in a minute."}, 200
+    adults, now = [a for a in cfg["members"] if a["role"] == "adult"], time.time()
+    asks()
+    with ASK_LOCK:
+        if any(v["member"] == m["id"] and v["feature"] == feature for v in ASKS.values()):
+            return {"waiting": True}, 200
+        ASK_LATELY[m["id"]] = [t for t in ASK_LATELY.get(m["id"], []) if now - t < 3600]
+        if len(ASK_LATELY[m["id"]]) >= 20:
+            return {"error": "You've asked a lot this hour. Ask a grown-up yourself."}, 200
+        ASK_LATELY[m["id"]].append(now)
+        key = secrets.token_hex(8)
+        ASKS[key] = {"member": m["id"], "feature": feature, "what": re.sub(r"[\x00-\x1f]+", " ", str(what or ""))[:120], "t": now}
+    for a in adults:
+        tell_copy(a, "/kid_ask", {"id": key, "child": m["name"], "feature": feature, "what": ASKS[key]["what"]})
+    print(f"[door] {m['id']} asked the grown-ups for {feature}", flush=True)
+    return {"ok": True, "asked": [a["name"] for a in adults]}, 200
+
+
+def answer_child(cfg, store, by, key, yes):
+    """A grown-up's yes or no. The first one counts. -> (answer, HTTP code)"""
+    if by["role"] != "adult":
+        return {"error": "a grown-up answers that"}, 403
+    asks()
+    with ASK_LOCK:
+        q = ASKS.pop(str(key or ""), None)
+        m = member(cfg, q["member"]) if q else None
+        if not m or m["role"] != "child":
+            done = ANSWERED.get(str(key or ""))
+            return {"error": f"{done['by']} already said {'yes' if done['yes'] else 'no'} to that." if done else "That was answered already, or it is too old.", **(done or {})}, 404
+        ANSWERED[str(key)] = {"by": by["name"], "yes": bool(yes)}
+        for old in list(ANSWERED)[:-50]:
+            ANSWERED.pop(old)
+        if yes:
+            lim = store.limits(m["id"])
+            lim = lim if lim is not None else DEFAULT_CHILD_LIMITS
+            until = {**kid_limits.clean_until(lim.get("until")), q["feature"]: time.time() + 60 * kid_limits.minutes(q["feature"])}
+            store.set_limits(m["id"], kid_limits.kept(kid_limits.levels_of(lim), until), by["id"])
+    tell_copy(m, "/kid_answer", {"feature": q["feature"], "yes": bool(yes), "by": by["name"]})
+    for a in cfg["members"]:
+        if a["role"] == "adult" and a["id"] != by["id"]:
+            tell_copy(a, "/kid_done", {"id": str(key), "by": by["name"], "yes": bool(yes)})
+    print(f"[door] {by['id']} said {'yes' if yes else 'no'} to {m['id']} ({q['feature']})", flush=True)
+    return {"ok": True}, 200
 
 
 def webguard_read_ok(method, path, headers):

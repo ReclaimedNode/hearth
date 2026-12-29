@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Give Jarvis a CLONED (or designed) voice with VoiceStudio, on the Mac Studio. Free, offline, nothing leaves the LAN.
+"""Give Jarvis a CLONED (or designed) voice with VoiceStudio, on a Mac with Apple Silicon. Free, offline, nothing leaves the LAN.
 Adapted from V8.1's setup_voice.py for this Jarvis (config.json -> "voicestudio"; the usual voice stays the fallback).
 
 Run on the Mac, in the Jarvis folder:
@@ -7,7 +7,7 @@ Run on the Mac, in the Jarvis folder:
   python3 setup_voice.py --install                     install the VoiceStudio app (its official installer)
   python3 setup_voice.py --clip ~/Desktop/jarvis.wav   clone THIS clip (5-20 s, one clean speaker you may use)
   python3 setup_voice.py --design "British, male, calm, refined, mid-forties butler"     (no clip; slower engine)
-  python3 setup_voice.py --url http://192.168.1.220:3900 ...   VoiceStudio on another machine (the VM hub uses this)
+  python3 setup_voice.py --url http://192.168.1.50:3900 ...   VoiceStudio on another machine (the VM hub uses this)
 Then restart Jarvis and say "use your cloned voice" / "back to your usual voice"."""
 import json
 import os

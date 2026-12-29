@@ -6,7 +6,7 @@
 With pg_dump on the PATH: a custom-format dump (restore: pg_restore -d jarvis <file>). Without it: a .tar.gz of every
 file the database holds (encrypted secret files stay encrypted). Written to database.backup_dir (default
 data-backups/ next to Jarvis); backups older than database.backup_keep_days (default 14) are removed.
-On the hub the backup_dir can be an NFS mount of TrueNAS's tank/apps/jarvis/backups.
+The backup_dir can be a folder of a NAS (an NFS mount, say).
 """
 import io
 import json

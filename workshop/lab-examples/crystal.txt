@@ -1,0 +1,57 @@
+#title Growing Snow Crystal
+#say A snow crystal grows out of water vapour, one tiny cell at a time. Arms reach the fresh vapour first, so they grow fastest. Change the humidity and start a new one.
+#try more humid | drier | a new crystal | faster
+#steps the light | six directions | growth | the ice | controls
+#code
+//# the light
+const { scene } = LAB.scene({ camera: [0, 6.6, 6.8], look: [0, 0, 0], fov: 38, bloom: 0.5, drift: 0.35, background: '#04070d' });
+LAB.light('studio', { size: 6, from: [-5, 5, -7], strength: 1.1 });
+const under = new THREE.PointLight('#5b9dff', 26, 14, 1.4); under.position.set(0, -2.2, 0); scene.add(under);
+const rnd = LAB.random(8);
+//# six directions
+// Cells on a honeycomb. Water molecules bind at 120 degrees, which is why everything here has six neighbours, and why a crystal has six arms.
+const R = 78, W = 2 * R + 1, cell = 0.047, on = (q, r) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) <= R, id = (q, r) => (r + R) * W + q + R, WAYS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+const list = []; for (let r = -R; r <= R; r++) for (let q = -R; q <= R; q++) if (on(q, r)) list.push([q, r]);
+const n = list.length, place = new Int32Array(W * W).fill(-1); list.forEach(([q, r], i) => { place[id(q, r)] = i; });
+const near = new Int32Array(6 * n).fill(-1), px = new Float32Array(n), pz = new Float32Array(n), rim = new Uint8Array(n);
+list.forEach(([q, r], i) => { px[i] = cell * Math.sqrt(3) * (q + r / 2); pz[i] = cell * 1.5 * r; WAYS.forEach(([a, b], k) => { if (on(q + a, r + b)) near[6 * i + k] = place[id(q + a, r + b)]; else rim[i] = 1; }); });
+//# growth
+const humid = LAB.slider('humid', { label: 'Humidity', min: 0.3, max: 0.6, value: 0.42, step: 0.01 });
+const fresh = LAB.slider('fresh', { label: 'Fresh vapour', min: 0, max: 4, value: 1, step: 0.1, unit: 'x' });
+const quick = LAB.slider('speed', { label: 'Speed', min: 0.2, max: 4, value: 2, step: 0.1, unit: 'x' });
+const water = new Float32Array(n), flow = new Float32Array(n), ice = new Uint8Array(n), wet = new Uint8Array(n), when = new Float32Array(n); let rounds = 0, frozen = 0, reach = 0, done = 0, base = 0.42, owed = 0;
+function seed() { base = humid.value; water.fill(base); ice.fill(0); when.fill(0); rounds = frozen = reach = done = 0; const m = place[id(0, 0)]; water[m] = 1; freeze(m); }
+function freeze(i) { ice[i] = 1; when[i] = rounds; frozen++; reach = Math.max(reach, Math.hypot(px[i], pz[i])); }
+// One round: ice and the cells that touch it keep their water and take a little from the air; all other water spreads out evenly to its neighbours
+function round() {
+  rounds++;
+  for (let i = 0; i < n; i++) { let w = ice[i]; for (let k = 0; !w && k < 6; k++) { const j = near[6 * i + k]; if (j >= 0 && ice[j]) w = 1; } wet[i] = w; flow[i] = w ? 0 : water[i]; }
+  const gain = 0.0012 * fresh.value;
+  for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < 6; k++) { const j = near[6 * i + k]; s += j >= 0 ? flow[j] : base; } water[i] = (wet[i] ? water[i] + gain : 0) + flow[i] * 0.5 + s / 12; if (rim[i]) water[i] = base; }
+  for (let i = 0; i < n; i++) if (!ice[i] && wet[i] && water[i] >= 1) freeze(i);
+}
+seed(); LAB.button('again', { label: 'A new crystal' }, seed);
+LAB.step((dt) => { if (reach > R * cell * 1.42) { done += dt; if (done > 6) { seed(); } return; } owed += dt * 42 * quick.value; for (let k = 0; owed >= 1 && k < 3; k++) { owed--; round(); } });
+//# the ice
+const shape = new THREE.CylinderGeometry(cell * 1.02, cell * 0.98, 1, 6), clear = new THREE.MeshPhysicalMaterial({ color: '#ffffff', metalness: 0.15, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.5 });
+const crystal = new THREE.InstancedMesh(shape, clear, n); crystal.frustumCulled = false; crystal.instanceMatrix.setUsage(THREE.DynamicDrawUsage); const turn = new THREE.Group(); turn.add(crystal); scene.add(turn);
+const m = new THREE.Matrix4(), c = new THREE.Color(), deep = new THREE.Color('#1c5fae'), pale = new THREE.Color('#dff1ff');
+const F = 5000, mist = LAB.glow(F, { size: 0.05, color: '#8fc4ff', brightness: 0.55 }), fa = new Float32Array(F), fr = new Float32Array(F), fy = new Float32Array(F); scene.add(mist);
+for (let i = 0; i < F; i++) { fa[i] = rnd() * 6.2832; fr[i] = 1 + 6.5 * Math.sqrt(rnd()); fy[i] = (rnd() - 0.5) * 3; mist.big[i] = 0.4 + 1.2 * rnd(); }
+LAB.frame((t, dt) => {
+  let k = 0;
+  for (let i = 0; i < n; i++) if (ice[i]) {
+    const age = rounds - when[i], open = 1 - LAB.clamp((water[i] - 1) * 1.6, 0, 1), h = 0.05 + 0.17 * LAB.clamp((water[i] - 1) * 0.9, 0, 1) + 0.05 * Math.exp(-reach * 0.3) ;        // older ice goes on collecting water: ridges
+    m.makeScale(1, h, 1); m.setPosition(px[i], 0, pz[i]); crystal.setMatrixAt(k, m); c.copy(pale).lerp(deep, 0.75 * open).multiplyScalar(0.75 + 1.6 * Math.exp(-age * 0.05)); crystal.setColorAt(k, c); k++;
+  }
+  crystal.count = k; crystal.instanceMatrix.needsUpdate = true; if (crystal.instanceColor) crystal.instanceColor.needsUpdate = true;
+  turn.rotation.y = t * 0.05; turn.rotation.x = 0.12 * Math.sin(t * 0.3); turn.position.y = 0.08 * Math.sin(t * 0.6); under.position.x = 2.4 * Math.sin(t * 0.4);
+  for (let i = 0; i < F; i++) { fr[i] -= dt * 0.25 * quick.value / Math.max(0.6, fr[i] - reach); if (fr[i] < reach * 0.9 + 0.05) { fr[i] = 5 + 3 * rnd(); fa[i] = rnd() * 6.2832; } fa[i] += dt * 0.05; const b = LAB.clamp((7.5 - fr[i]) / 3, 0, 1); mist.at.set([fr[i] * Math.cos(fa[i]), fy[i] * LAB.clamp((fr[i] - reach) * 0.6, 0.08, 1), fr[i] * Math.sin(fa[i])], 3 * i); mist.tint.set([0.3 * b, 0.5 * b, 0.8 * b], 3 * i); }
+  mist.update();
+});
+//# controls
+LAB.number('Size', () => (reach / (R * cell) * 2.4).toFixed(2) + ' mm');
+LAB.number('Frozen cells', () => frozen.toLocaleString('en-US'));
+LAB.number('It would be called', () => base < 0.36 ? 'fernlike star' : base < 0.46 ? 'star with side arms' : 'plate');
+LAB.caption('No plan of the whole: each cell only looks at its six neighbours');
+#end

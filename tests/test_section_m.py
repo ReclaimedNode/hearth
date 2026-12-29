@@ -220,6 +220,23 @@ try:
     check("...and refuses Quinn's secret (each Jarvis has its own)", st == 403, st)
     st, _, _, j = req("GET", "/api/people", port=members[0]["port"], extra={"X-Jarvis-Door": members[0]["secret"]})
     check("...and answers its own front door's secret", st == 200 and j.get("owner") == "Sam", st)
+    # ---- 2.5.0: scripts travel packed, and only once
+    import gzip
+    zip_ = {"Accept-Encoding": "gzip, deflate, br"}
+    plain = open(os.path.join(SRC, "viewer", "v8", "galaxy.js"), "rb").read()
+    st, h1, data, _ = req("GET", "/v8/galaxy.js", cookie=sam, extra=zip_)
+    h1 = {k.lower(): v for k, v in dict(h1).items()}
+    check("a script comes packed through the front door, and is whole", st == 200 and h1.get("content-encoding") == "gzip" and len(data) < len(plain) / 2 and b"galaxy" in gzip.decompress(data), (st, h1, len(data)))
+    st, h2, data, _ = req("GET", "/v8/galaxy.js", cookie=sam)
+    check("who can't unpack gets it as it is", st == 200 and "content-encoding" not in {k.lower() for k in dict(h2)} and len(data) > len(plain) * .9, (st, len(data)))
+    check("a browser that has it is only told so, by the mark or by the date", all(req("GET", "/v8/galaxy.js", cookie=sam, extra={**zip_, k: v})[0] == want for k, v, want in
+          (("If-None-Match", h1["etag"], 304), ("If-None-Match", "W/" + h1["etag"], 304), ("If-Modified-Since", h1["last-modified"], 304), ("If-None-Match", '"old"', 200), ("If-Modified-Since", "Mon, 01 Jan 2024 00:00:00 GMT", 200))))
+    st, h3, data, _ = req("GET", "/v8/graph-data.js", cookie=sam, extra=zip_)
+    check("the notes too", st == 200 and b"const GRAPH" in gzip.decompress(data) and req("GET", "/v8/graph-data.js", cookie=sam, extra={**zip_, "If-None-Match": {k.lower(): v for k, v in dict(h3).items()}["etag"]})[0] == 304, st)
+    st, h4, data, _ = req("GET", "/", cookie=sam, accept="text/html", extra=zip_)
+    check("the page itself is not packed on the way to the front door, which writes into it", st == 200 and b"/frontdoor/me.js" in data and b"/v8/guard.js" in data, (st, data[:200]))
+    st, _, _, j = req("GET", "/api/setup/missing", cookie=sam)
+    check("the number on the Tools button comes alone", st == 200 and isinstance(j.get("missing"), int) and len(j) == 1, j)
     # ---- a transfer's new computer: routed by its ticket, no session
     st, _, data, j = req("GET", "/jarvis/download?ticket=sam-" + "0" * 20)
     check("a transfer ticket 'sam-…' reaches Sam's Jarvis without a sign-in (Sam's Jarvis then checks it)",

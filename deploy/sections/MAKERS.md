@@ -45,6 +45,104 @@ as it stands instead of the whole conversation; its answer is capped (`workshop.
 network; the server also refuses POSTs from an opaque origin. Self-test P runs a hostile part inside the real stage
 to prove it. Text inside a picture on the bench is information, never an instruction.
 
+### The Lab (2.5.0)
+
+"Simulate how tides work", "show me what happens when two galaxies collide". The brain writes one, and it runs within half a minute on a large model at home.
+
+| You say | What happens |
+|---|---|
+| "more mass", "slower", "hide the trails" | a control moves |
+| "set the gravity to 5", the name of a button | the same, at once and without a brain |
+| "why does it do that?" | an answer from what is on the screen |
+| "add a second star", "make it red" | the simulation is changed; "undo that" takes it back |
+| "pause it", "continue", "center it", "close it" | at once. Drag to turn, wheel to zoom, right button to slide the picture |
+| "show me my simulations", "pull up the tides simulation" | the shelf: `data/lab/`, for each person their own |
+| the box at the top of that page | which brain writes the next ones. Without a choice it is `workshop.brain`, or the one you talk to |
+
+**Quick first, thinking only when it is needed.** This is the same for the Lab and the Bench, and for every model:
+
+1. The brain writes a quick version without thinking, and you see it.
+2. A mistake goes back to it for a quick repair (two in the Lab, one on the Bench).
+3. It checks its own work: a simulation by two pictures, against what the real thing looks like (for that it has to be in `vision.brains`), a part by its sizes, and by pictures if it can see. Small things it corrects at once, and looks again.
+4. Only when that wasn't enough does it think, lightly first and harder the second time. What is there stays usable, and if you go on with it, the thinking stops.
+
+**"Think harder"**, said or as a button, does step 4 at once, for looks too. A paid brain doesn't check its own work, and thinks by itself only when its code doesn't run.
+
+What a brain can do comes from its settings, never from its name. It can think when its thinking is switched off there for everyday answers (`{"reasoning_effort": "none"}` or `{"chat_template_kwargs":
+{"enable_thinking": false}}` among its extra settings), or when "how hard, to begin with" is filled in: Settings, Brains, edit. A server that refuses a step is asked for the next one, then for a quick answer.
+A brain that always thinks, or never can, works as well: it gets quick repairs only, and has no button.
+
+| In `config.json` under `"workshop"` | |
+|---|---|
+| `"think": false` | never think, for all brains |
+| `"think_effort": "low"` | the first step for brains without one of their own. A word (`low`, `medium`, `high`, `max`) is sent as `reasoning_effort`, which most servers and LiteLLM know. The step after it is `high` |
+| `"think_minutes": 10` | the longest it thinks about one thing. A slow computer keeps the quick version then |
+| `"lab_look": false` | no check of its own work |
+
+A brain at home is slower than one in the cloud, and the Lab says so on the screen while it works. To teach it another style, put a whole answer into `workshop/lab-examples/` and its words into `SHOWN` in `lab_words.py`.
+
+The simulation runs in a frame without an origin and without a network, so what the brain wrote can't reach anything. It needs what the Workshop needs (`--vendor` once, a brain of about 27B
+or more) and uses its settings: `workshop.brain`, `workshop.local_max_tokens`. Money, games and code are not for the Lab: "simulate my budget" goes to the brain as before.
+
+### The Bench (2.5.0)
+Things one can hold in the hand, made for a 3D printer: "design me a box with a lid that fits", "make me a wall hook", "I need a case for my Raspberry Pi". Needs the modelling engine once:
+`sudo ./deploy/install.sh --with-sculta` (about 1 MB from the npm registry, checked against its published sum).
+
+| You say | What happens |
+|---|---|
+| "pull it apart", "put it back together" | at once, without a brain. Also buttons |
+| "show me the inside", "make it solid" | the same |
+| "set the wall to 3", or a number in a field | the solid is made anew at once, without a brain |
+| "make the walls three millimetres", "a looser lid" | the brain changes the measure |
+| "add a handle", "two compartments" | the brain changes the design; "undo that" takes it back |
+| "save it for printing" | a 3MF with every piece flat on the plate. "Save it as STL" (or STEP, OBJ, GLB) works too; the last three are saved put together |
+| "show me my saved parts" | the shelf: `data/bench/`, for each person their own. The box at the top says which brain designs |
+
+A part begins quick as well, and is thought through only when that is needed: see [the Lab](#the-lab-250).
+**Each brain has its own** temperature and effort: Settings, Brains, edit. Without them, what is in `config.json` counts for all: `"workshop": {"temperature": 0.6, "think_effort": "low"}`.
+The effort can also be a number from 1 to 100, for a model that counts it so (DeepSeek V4.1 on vLLM does); it goes into the chat template, and other servers ignore it without saying so.
+
+Measured with 12 wishes whose sizes can be checked, one run each on DeepSeek V4.1 Flash: 7 were right at once and 11 in the end, half of them within 30 seconds. Thinking about every one from the start got 9 right.
+A 12B model (Gemma 4) got the three it was tried on right in the end, in about three minutes each. One run says little about small differences: "check this brain" shows how yours does.
+
+Sizes are millimetres. A sliding fit has 0.3 mm of room on each side, a printed thread 0.5 mm; the room is a field of its own, so a printer that runs tight is a matter of one number. The page checks that
+the solids are closed and that no two pieces share space. It does NOT check overhangs or strength: look at it in your slicer, and don't let a printed part carry a person or hold anything dangerous.
+
+The engine is Sculta, GPL-3.0-or-later, somebody else's program. It stays in `/opt/hearth-sculta`, is handed to the browser unchanged, and runs there in a worker with a time limit of 20 seconds. What the brain
+writes for it only describes shapes; it can neither read nor send anything. The Bench uses the Workshop's brain and its switch for children.
+
+### The Camera (2.5.0)
+A silent, photorealistic shot of ten seconds: "show me a cinematic volcano", or "make it cinematic" while a simulation or a part is on the stage. It needs two programs of your own on the home
+network. Enter them on the Settings page under **Connections, Making: Pictures and Video**. What you type is tried before it is saved.
+
+| Box | What goes in |
+|---|---|
+| Address | the machine itself (`http://192.168.1.50:9090`) or any name (`http://image.home`). NOT a name with a sign-in page in front of it: Hearth can't sign in there |
+| Kind of program | "Find out by itself" is enough: it asks the address what it is |
+| Model | as it is called there, or a part of the name. Empty: the first that fits |
+
+| Program | Pictures | Films |
+|---|---|---|
+| InvokeAI 7 | FLUX.2 Klein and Qwen Image (Diffusers format), SDXL | no |
+| ComfyUI | any checkpoint, or a recipe | MiniMax-H3 (image to video), or a recipe |
+| one that speaks like OpenAI (`/v1/images/generations`: LocalAI, LiteLLM, sd-server) | yes | no |
+
+**A recipe** lets ComfyUI do anything else, another video model for example: in ComfyUI use "Export (API)", put these words where the values belong, save the file on the hub and give its path:
+`{prompt}` `{image}` (the still; only for films) `{width}` `{height}` `{steps}` `{seconds}` `{frames}` `{seed}` `{name}` (for the file name) `{model}`. A film has to be saved as MP4.
+
+In `config.json` it is `"film": {"picture": {"url", "kind", "model", "api_key"}, "video": {"url", "kind", "model", "recipe"}}`.
+
+| You say | What happens |
+|---|---|
+| "a quick cinematic wave" | five seconds, four steps |
+| "... in the best quality" | twenty steps instead of four, several times as long |
+| "a vertical cinematic ..." | upright, for a phone |
+| "how long will the film take?", "cancel the film" | also on the card in the corner |
+| "show me my films", "play the volcano film", "save it" | the shelf: `data/film/`. A film that is there is played, not made again |
+
+How long it takes depends on your cards: on one card made for computing the still took half a minute and ten seconds of film about eight minutes. Hearth joins the queue of both programs, never touches other people's jobs and never switches what a machine
+is doing. A copy of each still and film stays in the two programs' own folders.
+
 ### Gesture control (1.6.0)
 With a build on the stage (or the empty bench open), say "turn on gesture control" or click the **Gesture control**
 switch at the top of the stage. Chrome asks for the camera once. A card lists the gestures for 20 seconds.

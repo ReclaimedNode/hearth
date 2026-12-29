@@ -7,12 +7,12 @@
 What it does (as root, from the unpacked release; idempotent, so running it again only adds what is missing):
   * the FIRST person keeps the Jarvis that is already installed (/opt/knowledge-galaxy: its notes, memory, database,
     sign-ins); it moves to 127.0.0.1:4701. Everyone else gets /opt/jarvis-<id> on 4702, 4703, ..., each with its own
-    Linux user (folders readable by that user only), its own database and database login on the TrueNAS Postgres,
+    Linux user (folders readable by that user only), its own database and database login on the household's Postgres,
     and a fresh notes folder.
   * the family database (jarvis_family): family notes, the sign-in accounts (passphrase hashes only) and children's
     limits. Adults' Jarvis get a read-write login, children's a read-only one that can see only the family notes and
     limits (never the accounts).
-  * the front door (/opt/jarvis-family, user jarvis-door) on port 4700, where NPMPlus already points.
+  * the front door (/opt/jarvis-family, user jarvis-door) on port 4700, where a reverse proxy already points.
   * a one-time setup code for each person who has no passphrase yet, printed once at the end.
 Database logins and passwords are made here with secrets.token_urlsafe and written straight into each person's config;
 nobody types or sees them. Needs the hub's database login to be allowed to create databases and logins (CREATEDB,
@@ -56,7 +56,7 @@ import hub_names  # noqa: E402
 import demo_mode  # noqa: E402
 import pgwire  # noqa: E402
 
-DOOR_FILES = ("frontdoor.py", "languard.py", "pgwire.py", "famdb.py", "access_link.py", "brainshelf.py", "qrcode_svg.py", "webguard.py", "name_link.py", "hub_names.py", "demo_mode.py")   # everything the front door imports
+DOOR_FILES = ("frontdoor.py", "languard.py", "pgwire.py", "famdb.py", "access_link.py", "brainshelf.py", "brainstream.py", "money.py", "standby.py", "kid_limits.py", "qrcode_svg.py", "webguard.py", "name_link.py", "hub_names.py", "demo_mode.py")   # everything the front door imports
 HUB = "/opt/knowledge-galaxy"
 BASE = hub_names.BASE                         # "hearth", or "jarvis" on a hub installed before 2.3.0
 FAMILY_DIR = hub_names.FAMILY_DIR
@@ -869,6 +869,14 @@ for o in json.loads(sys.stdin.read() or "[]"):
         store.revoke(member_id=mid)
     elif o["op"] == "forget":
         store.forget(mid)
+    elif o["op"] == "job":
+        names = list(store.shelf())
+        if o["brain"] and o["brain"] not in names:
+            out["job"] = "there is no brain called " + o["brain"] + ". There are: " + ", ".join(names)
+        else:
+            store.set_job(o["job"], o["brain"], "installer")
+            store.publish_brains()
+            out["job"] = "ok"
     elif o["op"] == "seed_brains":
         if store.seed_brains(o.get("brains") or {}, o.get("default")):
             out["brains_seeded"] = True
@@ -1099,6 +1107,7 @@ def main():
     ap.add_argument("--demo", choices=("on", "off", "passphrase"), help="a public demo hub: one made-up person, open to the internet (deploy/sections/DEMO.md). "
                     "passphrase: a new one; whoever is signed in is signed out")
     ap.add_argument("--demo-reset", action="store_true", help="(the nightly timer) empty the demo, down to the sample notes")
+    ap.add_argument("--brain-for", metavar="JOB=BRAIN", help="which brain does pictures, lab or bench, whatever its check said (lab=big); lab= goes back to the one each person is on")
     ap.add_argument("--by", default="", help="(family_change.py) the id of the master who asked")
     a = ap.parse_args()
     if os.geteuid() != 0:
@@ -1109,6 +1118,17 @@ def main():
         return show(rec)
     if a.demo_reset:
         return demo_reset(a, rec, hub)
+    if a.brain_for is not None:                       # 2.5.0: on the server nobody asks "are you sure"
+        job, eq, name = (x.strip() for x in a.brain_for.partition("="))
+        if job not in ("pictures", "lab", "bench") or not eq:
+            raise SystemExit("say it like this: --brain-for lab=big   (pictures, lab or bench)")
+        if not rec["members"]:
+            raise SystemExit('this hub has no family: put "workshop": {"%s_brain": "%s"} into its config.json' % (job, name))
+        said = door_ops([{"op": "job", "job": job, "brain": name}], FAMILY_DIR).get("job") or "that didn't work"
+        if said != "ok":
+            raise SystemExit(said)
+        print(f"   {job}: {name or 'the one each person is on'}. Everybody's Hearth takes it over within a minute.")
+        return 0
     if a.page_helper:                                 # 2.1.0: a hub without a family
         if not rec["members"]:
             page_changes(a, True, hub, a.page_helper)

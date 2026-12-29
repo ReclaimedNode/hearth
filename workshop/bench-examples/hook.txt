@@ -1,0 +1,20 @@
+#name Wall Hook
+#say A coat hook with two screw holes and a round nose, so nothing tears. The arm grows out of the plate with a wide curve, which is where it carries the weight.
+#try make it wider | a longer arm | room for thicker screws
+#code
+units("mm")
+wide = 24       # Width
+tall = 84       # Height of the plate
+reach = 48      # How far it sticks out
+thick = 8       # Thickness of the arm
+screw = 4.5     # Screw hole
+
+_plate_t = 6
+_side = fillet2d([(0, 0, 2), (reach - 6, 2, 16), (reach + 4, 30, 5), (reach - thick + 2, 33, 4), (reach - thick - 6, 2 + thick + 2, 9), (_plate_t, 16 + thick, 12), (_plate_t, tall, 2.4), (0, tall, 0)], segs=10)
+_shape = extrude2d(_side, -wide / 2, wide / 2, plane="xz")
+_plan = extrude2d(fillet2d([(0, -wide / 2, 0), (_plate_t, -wide / 2, 2), (reach + 6, -wide / 2 + 4, 7), (reach + 6, wide / 2 - 4, 7), (_plate_t, wide / 2, 2), (0, wide / 2, 0)], segs=8), -1, tall + 1)
+def _screw(z) = cyl(screw / 2, 40, segs=32, axis="x", at=(0, 0, z)) | add(cyl(screw, 40, segs=32, axis="x", at=(_plate_t - 2 + 20, 0, z)))
+
+hook = _shape | intersect(_plan) | cut([_screw(tall - 12), _screw(tall - 36)])
+  | mat("hook", color=(0.78, 0.30, 0.24), roughness=0.55)
+#end

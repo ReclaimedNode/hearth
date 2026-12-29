@@ -1,0 +1,32 @@
+#name Hinge with a Pin
+#say Two leaves with alternating knuckles, and a pin that turns freely in them. The screw holes are countersunk for four millimetre screws.
+#try make it longer | room for thicker screws | a looser pin
+#code
+units("mm")
+long = 60       # Length
+leaf = 28       # Width of a leaf
+thick = 3       # Thickness
+screw = 4.2     # Screw hole
+fit = 0.3       # Room round the pin
+r = 5
+pin_r = 2
+n = 5           # odd, so that the outer knuckles belong to the same leaf
+k = long / n
+
+def _knuckle(i) = cyl(r, k - fit, segs=48, axis="y", at=(0, -long / 2 + k * (i + 0.5), r))
+def _arm(i, side) = box(r + 2, k - fit, thick, at=(side * (r + 2) / 2, -long / 2 + k * (i + 0.5), 0), z0=0)
+def _screw(x, y) = cyl(screw / 2, thick + 2, at=(x, y, 0), z0=-1) | add(cone(screw / 2, screw, screw / 2, at=(x, y, 0), z0=thick - screw / 2 + 0.05))
+_bore = cyl(pin_r + fit, long + 4, segs=40, axis="y", at=(0, 0, r))
+_at = r + 1 + leaf / 2
+
+leaf_left = box(leaf, long, thick, at=(-_at, 0, 0), z0=0) | bevel(vertical, 3, segs=4)
+  | add([_arm(i, -1) | add(_knuckle(i)) for i in range(n) if i % 2 == 0])
+  | cut(_bore) | cut([_screw(-_at - 3, y) for y in [-long / 3, 0, long / 3]])
+  | mat("left leaf", color=(0.20, 0.48, 0.70), roughness=0.5)
+leaf_right = box(leaf, long, thick, at=(_at, 0, 0), z0=0) | bevel(vertical, 3, segs=4)
+  | add([_arm(i, 1) | add(_knuckle(i)) for i in range(n) if i % 2 == 1])
+  | cut(_bore) | cut([_screw(_at + 3, y) for y in [-long / 3, 0, long / 3]])
+  | mat("right leaf", color=(0.93, 0.60, 0.20), roughness=0.5)
+pin = cyl(pin_r, long + 1, segs=40, axis="y", at=(0, 1, r)) | add(cyl(pin_r + 1.6, 2, segs=40, axis="y", at=(0, long / 2 + 1.4, r)))
+  | mat("pin", color=(0.78, 0.80, 0.83), metallic=0.8, roughness=0.3)
+#end

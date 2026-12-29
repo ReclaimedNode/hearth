@@ -2,14 +2,14 @@
 
 Hearth answers the home network only. From 1.2.0 there is one way in from the internet, and it is off until you set it:
 
-    phone on cellular -> Cloudflare (Cloudflare Access: its own sign-in) -> NPMPlus -> Hearth (its own sign-in)
+    phone on cellular -> Cloudflare (Cloudflare Access: its own sign-in) -> your reverse proxy -> Hearth (its own sign-in)
 
 Cloudflare asks who you are first (a one-time code to your email). Only then does the request reach your house, and it
 carries a token Cloudflare signed for your application. Hearth checks that token on every request: the signature
 against your team's published keys, that it is for your application, and that it has not expired. No token, a bad
 one, or someone else's Cloudflare account in front of your address: refused, as before.
 
-At home nothing changes: your DNS (Technitium) points the name straight at NPMPlus, so home devices never go through
+At home nothing changes: your DNS at home points the name straight at the reverse proxy, so home devices never go through
 Cloudflare and never see its sign-in.
 
 ## 1. Cloudflare (once)
@@ -25,10 +25,10 @@ Cloudflare and never see its sign-in.
 
 ## 2. Your network
 
-- NPMPlus: the proxy host for `hearth.example.com` -> the VM, port 4700 (the one you already have for home use).
-- Technitium: keep `A hearth.example.com -> NPMPlus` so the house goes direct. Preflight still fails loudly if the
+- The reverse proxy (NPMPlus, Caddy, nginx, ...): the proxy host for `hearth.example.com` -> the VM, port 4700 (the one you already have for home use).
+- The DNS at home: keep `hearth.example.com` pointing to the reverse proxy so the house goes direct. Preflight still fails loudly if the
   VM itself resolves the name to a public address.
-- The gateway should accept web traffic from Cloudflare's addresses only. That stops anyone reaching NPMPlus directly;
+- The gateway should accept web traffic from Cloudflare's addresses only. That stops anyone reaching the proxy directly;
   the token check is what stops other Cloudflare customers.
 
 ## 3. Hearth

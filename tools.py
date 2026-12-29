@@ -22,6 +22,8 @@ import threading
 import time
 import traceback
 
+import kid_limits
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(ROOT, "data")            # tokens, invoices, the schedule: never served to the browser
 os.makedirs(DATA, exist_ok=True)
@@ -50,7 +52,7 @@ LOCK = threading.Lock()
 def register(name, description, params, risk, fn, available=None, group="", summary=None, before=None, declined=None):
     """params: JSON-schema properties dict; required = keys whose schema has "required": True (stripped before sending).
     before(cfg, person, args): for a tool that asks first. A dict it gives back is the answer, and nothing is asked.
-    declined(): called when it asked and the answer was no."""
+    declined(args): called when it asked and the answer was no."""
     props, req = {}, []
     for k, v in (params or {}).items():
         v = dict(v)
@@ -69,9 +71,8 @@ def register_raw(name, description, schema, risk, fn, available=None, group="", 
                    "summary": summary or (lambda a: f"{name} {json.dumps(a)[:160]}"), "before": before}
 
 
-CHILD_LIMITS = {"deny_risks": ["send", "spend", "secure"],
-                "deny_groups": ["hands", "mcp", "missions", "teardown", "transfer", "voice"],
-                "deny_tools": ["switch_brain", "set_names", "reflex_toggle"]}
+CHILD_LIMITS = kid_limits.kept(kid_limits.START)          # what a child starts with
+ASK_PARENT = {"fn": None}                                 # kid_link.py: (cfg, person, feature, what) -> what to tell the child
 
 
 def _demo(cfg):
@@ -92,7 +93,7 @@ def limits(cfg):
     lim = cfg.get("limits")
     if lim is None and str((cfg.get("owner") or {}).get("role") or "").lower() == "child":
         lim = CHILD_LIMITS
-    return lim or {}
+    return kid_limits.effective(lim)
 
 
 def limited(cfg, t):
@@ -104,6 +105,10 @@ def limited(cfg, t):
         return "that isn't part of the demo"
     if t["name"] in (lim.get("deny_tools") or []):
         return "that isn't switched on for you"
+    if "levels" in lim:                                    # a child whose features are set one by one (2.5.0)
+        level, feature = kid_limits.of_tool(lim, t["risk"], t["group"])
+        return None if level == "allow" else "a grown-up has to say yes to that first" if level == "ask" else \
+            "a grown-up has to do that one" if feature in kid_limits.RISKS else "that isn't switched on for you"
     if (t["group"] or "core") in (lim.get("deny_groups") or []):
         return "that isn't switched on for you"
     if t["risk"] in (lim.get("deny_risks") or []):
@@ -111,10 +116,29 @@ def limited(cfg, t):
     return None
 
 
+def may_ask(cfg, t):
+    """The feature a grown-up can say yes to, when that is all that is in the way of tool t; else None."""
+    lim = limits(cfg)
+    if "levels" not in lim or t["name"] in (lim.get("deny_tools") or []):
+        return None
+    level, feature = kid_limits.of_tool(lim, t["risk"], t["group"])
+    return feature if level == "ask" and ASK_PARENT["fn"] else None
+
+
+def switched_off(cfg, feature, person=None, what=None):
+    """For the page's own buttons: None when this person may use the feature, else what to tell them. With `what` (they want it now, in words)
+    a grown-up is asked, when the feature is one that a grown-up says yes to."""
+    if kid_limits.level(limits(cfg), feature) == "allow":
+        return None
+    if what is not None and "levels" in limits(cfg) and limits(cfg)["levels"].get(feature) == "ask" and ASK_PARENT["fn"]:
+        return ASK_PARENT["fn"](cfg, person, feature, what)
+    return "A grown-up has to say yes to that first." if (limits(cfg).get("levels") or {}).get(feature) == "ask" else "That isn't switched on for you."
+
+
 def available(cfg):
     out = []
     for t in list(TOOLS.values()):          # (MCP tools come and go on other threads)
-        if limited(cfg, t):
+        if limited(cfg, t) and not may_ask(cfg, t):
             continue
         try:
             if t["available"](cfg):
@@ -186,15 +210,21 @@ def carries_out(name):
     return name in CARRY_OUT or bool(t and str(t["group"]).startswith("mcp:") and t["risk"] != "read")
 
 
-def run(cfg, person, name, args, confirmed=False, ask=False):
+def run(cfg, person, name, args, confirmed=False, ask=False, lasts=None):
     """Run one tool. Returns a dict that goes back to the brain as the tool result (and to the page as a receipt).
-    ask: put it to sir first, whatever its risk."""
+    ask: put it to sir first, whatever its risk. lasts: how many seconds that question waits, when it isn't PENDING_TTL."""
     t = TOOLS.get(name)
     if not t:
         return {"ok": False, "error": f"there is no tool called {name}"}
     if not isinstance(args, dict):
         return {"ok": False, "error": "arguments must be an object"}
     why = limited(cfg, t)
+    if why and may_ask(cfg, t):               # the grown-ups are asked; nothing is done now, and nothing by itself later
+        try:
+            what = t["summary"](args)
+        except Exception:  # noqa: BLE001
+            what = ""
+        return {"ok": False, "limited": True, "error": ASK_PARENT["fn"](cfg, person, may_ask(cfg, t), "" if str(what).startswith(name) else str(what))}
     if why:                                   # family limits: checked here too, not only when tools are offered
         return {"ok": False, "error": f"I'm sorry, {why}.", "limited": True}
     if (t["risk"] in CONFIRM_RISKS or ask) and not confirmed:
@@ -211,9 +241,10 @@ def run(cfg, person, name, args, confirmed=False, ask=False):
             summary = name
         with LOCK:
             now = time.time()
-            for k in [k for k, v in PENDING.items() if now - v["t"] > PENDING_TTL]:   # forget questions nobody answered
+            for k in [k for k, v in PENDING.items() if now - v["t"] > v.get("lasts", PENDING_TTL)]:   # forget questions nobody answered
                 PENDING.pop(k, None)
-            PENDING[person] = {"name": name, "args": args, "summary": summary, "t": now}
+            PENDING[person] = {"name": name, "args": args, "summary": summary, "t": now, **({"lasts": lasts} if lasts else {})}
+            SETTLED.pop(person, None)
         return {"ok": False, "needs_confirmation": True, "summary": summary,
                 "note": "NOT done yet. Tell sir exactly this and ask him to say yes or no."}
     try:
@@ -259,6 +290,23 @@ def is_no(text):
     return bool(NO_RE.search(text)) or bool(YES_RE.search(text) and re.search(r"\b(?:no|nope|don'?t|do not|cancel|never ?mind|stop)\b", text, re.I))
 
 
+SETTLED = {}                                 # person -> a question that somebody else answered, or that ran out: a "yes" to it that comes now
+
+
+def settle(person, text, about=""):
+    """Their question is answered already. If the next thing they say is a yes or no, this is what they hear, and the brain doesn't take it for talk."""
+    with LOCK:
+        PENDING.pop(person, None)
+        SETTLED[person] = {"t": time.time(), "text": text, "about": about}
+
+
+def settled(person, text):
+    """What to answer a yes or no that comes too late, or None. Asked with every turn: whatever is said first ends it."""
+    with LOCK:
+        s = SETTLED.pop(person, None)
+    return s["text"] if s and time.time() - s["t"] < 900 and (is_yes(text, s["about"]) or is_no(text) and len(str(text)) < 40) else None
+
+
 def forget_pending(person):
     with LOCK:
         PENDING.pop(person, None)
@@ -267,7 +315,7 @@ def forget_pending(person):
 def pending_for(person):
     with LOCK:
         p = PENDING.get(person)
-        if p and time.time() - p["t"] > PENDING_TTL:
+        if p and time.time() - p["t"] > p.get("lasts", PENDING_TTL):
             PENDING.pop(person, None)
             return None
         return p
@@ -286,7 +334,7 @@ def answer_pending(cfg, person, text, name=None):
         return {"confirmed": True, "tool": p["name"], "summary": p["summary"], "result": r}
     declined = (TOOLS.get(p["name"]) or {}).get("declined")
     if declined:
-        declined()
+        declined(p["args"])
     return {"confirmed": False, "tool": p["name"], "summary": p["summary"]}
 
 
@@ -294,8 +342,9 @@ def take_pending(person, name=None):
     """Remove and return the waiting action (only if it is `name`, when given) — atomically, so it runs at most once."""
     with LOCK:
         p = PENDING.get(person)
-        if not p or time.time() - p["t"] > PENDING_TTL or (name and p["name"] != name):
-            if p and time.time() - p["t"] > PENDING_TTL:
+        old = bool(p) and time.time() - p["t"] > p.get("lasts", PENDING_TTL)
+        if not p or old or (name and p["name"] != name):
+            if old:
                 PENDING.pop(person, None)
             return None
         return PENDING.pop(person)
@@ -312,6 +361,7 @@ def load_json(name, default):
 
 def save_json(name, obj, private=False):
     p = os.path.join(DATA, name)
+    os.makedirs(os.path.dirname(p), exist_ok=True)              # "app/files.json" may come before anything else in that folder
     tmp = f"{p}.{os.getpid()}.{threading.get_ident()}.tmp"     # one temp file per writer: two writers never collide
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if private else 0o644), "w", encoding="utf-8") as f:
         json.dump(obj, f, indent=2)

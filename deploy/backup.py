@@ -62,7 +62,7 @@ WANT = ("config.json", "notes", "data")
 # this copy's own bookkeeping with a shared Postgres must never travel: an old one would make it misjudge what is new
 LOCAL_ONLY = ("data/.lease-local.json", "data/.sync-manifest.json", "data/.sync-conflict")
 TABLES = ("family_notes", "family_limits", "family_phone_public", "family_address", "family_pronoun", "family_assistant", "family_member_brains", "family_accounts",
-          "family_sessions", "family_phone", "family_brains", "family_brain_access")
+          "family_sessions", "family_phone", "family_brains", "family_brain_access", "family_money")
 
 SERVICE = """[Unit]
 Description=Hearth: nightly backup of the whole hub (deploy/backup.py)

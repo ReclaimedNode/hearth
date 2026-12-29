@@ -162,7 +162,12 @@ def cloud_try(url, key, api, model):
             out = cloud_call(url + "/messages", key, api, {"model": model, "max_tokens": 64, "messages": q}, timeout=90)
             said = "".join(b.get("text", "") for b in (out.get("content") or []) if isinstance(b, dict))
         else:
-            out = cloud_call(url + "/chat/completions", key, api, {"model": model, "max_tokens": 64, "messages": q}, timeout=90)
+            try:
+                out = cloud_call(url + "/chat/completions", key, api, {"model": model, "max_tokens": 64, "messages": q}, timeout=90)
+            except urllib.error.HTTPError as e:                # some newer models want the same limit under another name (brainstream.learn)
+                if e.code not in (400, 422) or b"max_completion_tokens" not in e.read():
+                    raise
+                out = cloud_call(url + "/chat/completions", key, api, {"model": model, "max_completion_tokens": 400, "messages": q}, timeout=90)
             said = (((out.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
         return True, f"it answered: {said.strip()[:60] or '(an empty answer)'}"
     except Exception as e:  # noqa: BLE001

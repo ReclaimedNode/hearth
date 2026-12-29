@@ -469,6 +469,13 @@ def AI(c): return APP.ai_services(c)
 ANT = {"api": "anthropic", "base_url": "https://api.anthropic.com/v1", "model": "m", "api_key": "sk-real"}
 LAN = {"base_url": "http://127.0.0.1:8000/v1", "model": "m", "api_key": "none"}
 ROUTER = {"label": "Qwen (via LiteLLM)", "base_url": "http://127.0.0.1:4000/v1", "model": "qwen", "api_key": "sk-1"}
+check("hello says what this person can have made, a list", isinstance(req("GET", "/api/v1/hello", BEARER)[2]["features"].get("makers"), list))
+_kept = {k: APP.tools.TOOLS.get(k) for k in ("simulate", "design_part")}
+APP.tools.TOOLS["simulate"] = {"name": "simulate", "risk": "read", "group": "workshop", "available": lambda c: True}
+APP.tools.TOOLS["design_part"] = {"name": "design_part", "risk": "read", "group": "workshop", "available": lambda c: False}
+check("... only what works here and is allowed", "lab" in APP.makers({}) and "bench" not in APP.makers({}) and "lab" not in APP.makers({"limits": {"deny_tools": ["simulate"]}}), APP.makers({}))
+for _k, _v in _kept.items():
+    APP.tools.TOOLS.pop(_k) if _v is None else APP.tools.TOOLS.update({_k: _v})
 check("hello lists the outside AI services (a list)", isinstance(req("GET", "/api/v1/hello", BEARER)[2]["features"].get("ai"), list))
 check("LAN-only hub with LAN brains: nothing leaves home ([])", AI({"brains": {"a": LAN, "c": ANT}}) == [])
 check("cloud allowed: a Claude brain with a real key is named", AI({"network": {"models_lan_only": False}, "brains": {"a": LAN, "c": ANT}}) == ["Anthropic (Claude)"])
