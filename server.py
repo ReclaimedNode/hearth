@@ -2476,13 +2476,13 @@ def setup_status(cfg):
     live = integrations(cfg)
     try:
         import config_needs as N
-        items = [{"id": i["id"], "group": i["group"], "tool": i["tool"], "kind": i["kind"], "state": i["state"], "how": i["how"],
+        items = [{"id": i["id"], "group": i["group"], "tool": name_link.say(i["tool"]), "kind": i["kind"], "state": i["state"], "how": name_link.say(i["how"]),
                   "optional": bool(i.get("optional")), "missing": [p for p, _, _ in N.missing_fields(cfg, i)]}
                  for i in N.checklist(cfg, live) if i["state"] != "n/a"]
     except Exception as e:  # noqa: BLE001
         items = [{"id": "error", "group": "", "tool": f"checklist unavailable: {e}", "kind": "", "state": "missing", "how": "", "missing": []}]
     avail = {t["name"] for t in tools_mod.available(cfg)} if tools_mod else set()
-    tl = [{"name": t["name"], "group": t["group"] or "core", "risk": t["risk"], "description": t["description"][:240],
+    tl = [{"name": t["name"], "group": t["group"] or "core", "risk": t["risk"], "description": name_link.say(t["description"])[:240],
            "available": t["name"] in avail, "asks_first": t["risk"] in tools_mod.CONFIRM_RISKS}
           for t in sorted((list(tools_mod.TOOLS.values()) if tools_mod else []), key=lambda t: (t["group"], t["name"]))]
     return {"checklist": items, "tools": tl, "live": live, "platform": sys.platform}

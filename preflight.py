@@ -849,6 +849,7 @@ def check_self_tests():
              "AY": "another brain steps in when one can't be reached, what paid ones may cost in a month, and whether a server still has the model that was checked",
              "AZ": "the code audit of 2.5: rooms without a way out, the last press of a key, half answers, what paid brains cost, names of models, servers with other habits",
              "BE": "talking to it: the page shows that it hears somebody, what it understood and why it did nothing",
+             "BF": "the tour of the main buttons; the assistant's own name where the lists are kept and in the Tools panel",
              "BD": "a \"stop\" while it is talking: twice, politely, with its own words around it, or written like one",
              "BB": "pages that load faster: connections that stay open, scripts that the browser keeps, and never an old script beside a new page",
              "BA": "pages that follow slow work to its end, also after a reload; builds whose line breaks; what a paid service still had; outages on the health page; papers for every household",

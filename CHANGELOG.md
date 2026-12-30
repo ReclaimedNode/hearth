@@ -26,7 +26,10 @@ Listening works the way one expects, and stories are stories. Your setup keeps w
 - **It waits when you stop to think.** "Tell me about… my note" is one sentence now, not half of one.
 - **Stories, poems, jokes and ideas** come without a word about notes and sources, and may be as long as you ask for. What really happened to you, your family or your home is still never made up.
 - It no longer says which brain it is unless you ask. Its own earlier answers no longer teach it to: what they said about brains and missing sources isn't sent along with the next question.
-- New self-tests **BD** and **BE**.
+- **The Tools panel uses the name you chose**, too: where the to-do and shopping lists are kept, in the setup hints and in what each tool does. "Keep my list in Friday" is understood when that is its name.
+- **"Show me around."** The page grows dark and one main button after another is lit, with a few words beside it: Next, Back, Skip. It comes by itself once for each person in each browser, so **you see it once after this update**; after that from
+  Help, or when you ask for it. Buttons you don't have are left out. It waits while a window is open or somebody is typing or talking.
+- New self-tests **BD**, **BE** and **BF**.
 
 ## 2.5.1 — 2026-12-29
 

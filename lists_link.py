@@ -34,10 +34,19 @@ import threading
 import time
 import urllib.parse
 
+import name_link
 import tools
 
 PLACES = ("jarvis", "ha", "google")
-LABEL = {"jarvis": "Jarvis", "ha": "Home Assistant", "google": "Google Tasks"}
+
+
+class _Called(dict):
+    """The first of them is the assistant itself, under the name this household gave it."""
+    def __getitem__(self, place):
+        return name_link.say(dict.__getitem__(self, place))
+
+
+LABEL = _Called({"jarvis": "Jarvis", "ha": "Home Assistant", "google": "Google Tasks"})
 KINDS = ("todo", "shopping")
 KIND_LABEL = {"todo": "to-do list", "shopping": "shopping list"}
 WHERE_FILE = "lists-where.json"
@@ -83,6 +92,8 @@ def clean_place(text):
     t = str(text or "").strip().lower()
     if t in PLACES:
         return t
+    if t and t == name_link.name().lower():               # "keep it in Hearth": in the assistant itself
+        return "jarvis"
     for place, pat in _PLACE_WORDS:
         if re.search(pat, t):
             return place
@@ -588,7 +599,7 @@ def status(cfg):
         out["kinds"][k] = {"label": KIND_LABEL[k], "where": where(cfg, k), "chosen": c.get(k)}
     for p in PLACES:
         ok, why = place_state(cfg, p)
-        out["places"].append({"id": p, "label": LABEL[p], "ready": ok, "why": why or None})
+        out["places"].append({"id": p, "label": LABEL[p], "ready": ok, "why": name_link.say(why) or None})
     return out
 
 

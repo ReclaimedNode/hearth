@@ -123,7 +123,7 @@
 
   window.JarvisPanels = {
     register(p) {
-      p.chip = h("button", { class: "chip pchip", type: "button", title: p.title || p.label, "aria-pressed": "false", onclick: () => show(p.id) },
+      p.chip = h("button", { class: "chip pchip", "data-panel": p.id, type: "button", title: p.title || p.label, "aria-pressed": "false", onclick: () => show(p.id) },
         h("span", {}, p.icon || "•"), h("span", { class: "pl" }, " " + p.label), h("span", { class: "pb", style: "display:none" }));
       if (chips) chips.insertBefore(p.chip, chips.firstChild);
       PANELS[p.id] = p;

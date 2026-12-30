@@ -73,6 +73,9 @@
       const ready = (s) => !s.needs.length || !known || s.needs.some((n) => on.has(n));
       const out = [api.h("div", { class: "s", text: "Say it or type it, in your own words. These are only examples. Tap one to try it: " +
         "a question is asked straight away, anything that changes something waits in the box until you send it." })];
+      if (window.__tour) out.push(api.h("div", { class: "card" }, api.h("div", { class: "row" },
+        api.h("button", { class: "act", type: "button", text: "Show me around", onclick: () => { P.close(); window.__tour.start(); } }),
+        api.h("span", { class: "s grow", text: "What the main buttons do, one after another" }))));
       for (const s of SUBJECTS.filter(ready)) out.push(subject(api, s));
       const waiting = SUBJECTS.filter((s) => !ready(s));
       if (waiting.length) {
