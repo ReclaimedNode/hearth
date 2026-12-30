@@ -349,6 +349,7 @@ function connect() {
     heard.settle = setTimeout(scoreHalf, SETTLE, now);
     return false;
   };
+  window.__reflexIsFilming = () => !!(S.on && S.filming);
   // filming: a sentence without the name in it. Is it for the camera or for the assistant?
   window.__reflexFilming = async (text) => {
     if (!S.on || !S.filming) return;

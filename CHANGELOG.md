@@ -11,6 +11,22 @@ Newest first. Up to 2.2 these notes call the assistant Jarvis, the name this pro
 
 ---
 
+## 2.5.2 — 2026-12-29
+
+Listening works the way one expects, and stories are stories. Your setup keeps working as it is. 2.5.0 and 2.5.1 were not published by themselves: if you come from 2.4.7, everything under them is new to you as well.
+
+- **"Stop" stops it.** Said twice, politely ("okay, stop", "can you stop?"), misheard as "top" while it has paused, or with some of its own words picked up around it. A short "stop, stop" over its voice used to be lost in a long recording of
+  that voice; now a short, loud sound while it talks is read by itself at once. "Stop the timer" is still a request.
+- **You can see that it hears you.** While somebody talks, the label says HEARING YOU and the orb swells with the voice. What was taken for a question stands under the orb. When it wasn't, it says what it heard and that the name was missing,
+  or that it is still busy.
+- **It only answers to its name.** Say it before each request, or say it alone and then the request. Until now a sentence after an answer needed no name, so it could take other talk for one. "Relaxed mode" brings that back, and
+  the 📡 button is still a conversation without names. "Stop" never needs the name. When something goes wrong while you are only listening, it says so aloud.
+- **No stutter in "Listening mode activated".** The microphone opens first, then it speaks.
+- **It waits when you stop to think.** "Tell me about… my note" is one sentence now, not half of one.
+- **Stories, poems, jokes and ideas** come without a word about notes and sources, and may be as long as you ask for. What really happened to you, your family or your home is still never made up.
+- It no longer says which brain it is unless you ask. Its own earlier answers no longer teach it to: what they said about brains and missing sources isn't sent along with the next question.
+- New self-tests **BD** and **BE**.
+
 ## 2.5.1 — 2026-12-29
 
 Faster pages, and fewer lost things. Your setup keeps working as it is. 2.5.0 was not published by itself: if you come from 2.4.7, everything under 2.5.0 is new to you as well.

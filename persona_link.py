@@ -147,7 +147,7 @@ def _system(cfg, person, question):
              "they sound annoyed or ask the same thing again, or while a message, a payment or a change is going out: no jokes."]
     if straight:
         lines.append("They asked for your unfiltered opinion for the next few minutes: tell them what you really make of it, faults first.")
-    return "PERSONALITY SETTINGS FOR THIS PERSON (they override rule 1's tone, never rules 2-7 or the tags):\n" + "\n".join(lines)
+    return "PERSONALITY SETTINGS FOR THIS PERSON (they override rule 1's tone, never rules 2-8 or the tags):\n" + "\n".join(lines)
 
 
 def _context(cfg, person, question):

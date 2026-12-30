@@ -59,13 +59,14 @@ async function keepNote(text, beside) {
 const sources = (list = []) => (list.length ? `\n\nSources: ${list.map((s) => s.title || s.url).join("  ·  ")}` : "");
 /** For the brain. Everything that no other part of the page took ends here. */
 async function question(q) {
-  status("● thinking…");
+  status(now.heard ? `● ${now.heard} thinking…` : "● thinking…");
+  now.heard = "";
   hide();
   const image = now.sharing() ? await picture() : null;                   // while the screen is shared, every question comes with it: "what do you think of this?"
   const asked = post("/chat", { question: q, session, keep: true, ...(image && { image }) }, 160000);           // keep: it goes into the history
   const d = await (isWork(q) ? meanwhile(asked, "think", 2200) : asked);
   status(d.error || "");
-  if (d.error) { show(d.error); letGo(); return; }                        // the line under the orb is short, and other things may cover it
+  if (d.error) { show(d.error); letGo(); if (now.handsFree) await speak("That didn't work, sir. The reason is on the screen."); return; }                        // the line under the orb is short, and other things may cover it
   if (d.reflex) window.__reflexResult?.(d.reflex, d.answer);
   if (d.model) brains.brainIs(d.model, d.default);
   const aloud = kept.get("kg.screenOnly") !== "1";

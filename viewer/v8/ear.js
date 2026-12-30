@@ -8,6 +8,7 @@ import { audio, interrupt } from "/v8/interrupt.js";
 import { isShort } from "/v8/orders.js";
 
 const WAITS = 14000, CALLED = 10000;                                      // ms in which the next sentence needs no name: after an answer, after the name alone
+const OPENING = 2500, SETTLED = 250;                                      // ms: the longest wait for the microphone, and a little time for the sound after it
 const IDLE = "● say \"Jarvis…\"", LISTENING = "● listening, sir…", CUT_IN = "● yes, sir?";
 const BLOCKED = "the microphone is blocked, sir. Click here to test it", CLICK_HERE = /microphone|silen|blocked/i;
 
@@ -37,6 +38,13 @@ function isLateEcho(text) {
   const words = long(text), line = new Set(long(said.lately));
   return words.length > 2 && share(words, (w) => line.has(w)) > .7;
 }
+/** The end of its own line, caught by the microphone just before somebody spoke: "Activated, sir. Tell me a story" is only "Tell me a story". */
+function withoutTail(text) {
+  if (now.speaking || Date.now() - said.ended > 8000) return text;
+  const words = text.trim().split(/\s+/), line = ` ${small(said.lately).join(" ")}`;
+  for (let n = Math.min(8, words.length - 1); n > 1; n--) { const mine = small(words.slice(0, n).join(" ")); if (mine.length > 1 && line.endsWith(` ${mine.join(" ")}`)) return words.slice(n).join(" "); }
+  return text;
+}
 /** Somebody talked over it: their words without its own in front. "" when there were none. */
 function theirs(text) {
   const spaced = (t) => ` ${small(t).join(" ")} `, line = spaced(said.line || said.lately), called = (text.match(WAKE)?.[1] || "").trim();
@@ -46,6 +54,26 @@ function theirs(text) {
   for (let n = 2; n <= words.length; n++) if (line.includes(spaced(words.slice(0, n).join(" ")))) own = n;
   const rest = words.slice(own).join(" ");
   return own && words.length - own < 3 && !isShort(rest) ? "stop" : rest;                  // a scrap behind its own words is a "stop" that came out garbled
+}
+
+/** Is this a "stop", and nothing but that? Said twice, with a "please" or a "can you" around it, or with some of the assistant's own words before or after it, because the
+ *  microphone heard both. paused: a voice has just made it pause, so a word that is written like "stop" is one. A "stop" that is in the line itself doesn't count. */
+const STOPS = /^(?:stop(?:s|ped|ping)?|wait)$/, LIKE_STOP = /^(?:stop(?:s|ped|ping)?|wait|top|step|stock|stub|stuff|shop|sto|stup|stap)$/;
+const AROUND = new Set("ok okay hey no please just now can could would you will it that talking speaking there right i said the a to and".split(" "));
+function onlyStop(text, paused) {
+  const words = small(text.replace(IN_FRONT, "")), line = new Set(small(said.line || said.lately));
+  if (!words.length) return false;
+  if (words.length < 4 && words.every((w) => STOPS.test(w))) return true;   // by itself it is somebody's: its own voice would bring the rest of the line with it
+  const is = (w) => (paused ? LIKE_STOP : STOPS).test(w) && !line.has(w);
+  return is(words[0]) || is(words[words.length - 1]) ? words.every((w) => is(w) || AROUND.has(w) || line.has(w))
+    : words.length < 7 && words.some((w) => STOPS.test(w)) && words.every((w) => STOPS.test(w) || AROUND.has(w));
+}
+
+/** The same for one moment out of the middle of its line (interrupt.onBurst), where its own words are cut off and garbled: "stop" has to be the last thing in it, or all of it. */
+function stopIn(text) {
+  const words = small(text.replace(IN_FRONT, "")), line = small(said.line || said.lately);
+  if (line.some((w) => STOPS.test(w))) return onlyStop(text, false);        // it says the word itself: only when nothing else was heard
+  return onlyStop(text, false) || (/^(?:stop|wait)$/.test(words.at(-1)) && !/^(?:don't|not|never|to|bus|the|a)$/.test(words.at(-2) || ""));
 }
 
 // ---------------------------------------------------------------- hands-free
@@ -81,17 +109,37 @@ function listen() { if (ears && now.handsFree && !held && !now.talking) { ears.l
 function rest(on) { held = on; if (!on) listen(); else try { ears?.stop(); } catch { /* it wasn't */ } }
 onVoice.add((speaking) => { if (!now.handsFree) rest(speaking); });        // push-to-talk: nobody has to hear it talk
 
+// Somebody who stops to think in the middle of a sentence: "Tell me about… my note". What sounds unfinished waits for the rest, and both are taken as one.
+const HALF = /(?:\.{3}|…|,|\b(?:the|an?|my|your|our|his|her|their|and|or|but|because|than|about the|of|with|from))[\s.]*$/i, THINKS = 2200;
+let half = "", halfTimer = 0;
+function whole(said_) {
+  const text = withoutTail(said_);
+  clearTimeout(halfTimer);
+  if (now.speaking || isHeld("ear") || now.busy) { half = ""; return heard(text); }
+  if (half && onlyStop(text, false)) { half = ""; return status(now.expecting ? LISTENING : IDLE); }
+  const all = half ? `${half} ${text}` : text;
+  half = "";
+  if (!HALF.test(text) || !(now.expecting || WAKE.test(all)) || isLateEcho(all) || all.length > 400) return heard(all);
+  half = all.replace(/[\s.,…]+$/, "");
+  clearTimeout(window_);                                                  // nobody is told in the middle of a sentence that their time is up
+  note(`● “${half}…” go on, sir`);
+  const enough = () => { if (now.hearing) { halfTimer = setTimeout(enough, THINKS); return; } const t = half; half = ""; if (t) heard(t); };
+  halfTimer = setTimeout(enough, THINKS);
+  return undefined;
+}
 function heard(text) {
+  if (Date.now() - stoppedAt < 2500 && onlyStop(text, true)) return;      // the end of the "stop" that has been done already
   const called = text.match(WAKE);
   if (isLateEcho(text)) return;
   if (isHeld("ear")) {                                                    // somebody made it pause (interrupt.js): with these words?
-    const words = theirs(text);
+    const words = onlyStop(text, true) ? "stop" : theirs(text);
     if (!words) return;                                                   // only its own voice
     const known = isShort(words) || WAKE.test(words);
     if ((words.split(/\s+/).filter((w) => w.length > 1).length < 2 && !known) || (now.strict && !known && !CALLS_OUT.test(words))) interrupt.falseAlarm(); else takeOver(words);
     return;
   }
   if (now.speaking) {                                                     // it didn't pause (that is switched off, or it was too quiet): only the name or "stop" will do
+    if (onlyStop(text, false)) { cut(); goOn(); status(CUT_IN); return; }
     if (isEcho(text) || !CALLS_OUT.test(text)) return;
     cut();
     status(CUT_IN);
@@ -100,17 +148,18 @@ function heard(text) {
     return;
   }
   if (window.__reflexHear?.(text, true, { awaitingCmd: now.expecting, strict: now.strict, wake: !!called })) return;         // the reflex has asked it already
-  if (now.busy) return;
+  if (now.busy) return called || now.expecting ? note(`I heard ${quoted(text)}, but I'm still busy with the last thing. Say "stop" first`) : undefined;
   const order = now.expecting ? unnamed(text) : called?.[1].trim();
   if (now.expecting || order) {
     clearTimeout(window_);
     set({ expecting: false });
-    if (order) ask(order); else status(IDLE);
+    if (order) { window.__fx?.wake?.(); now.heard = quoted(order); note(`● ${now.heard}`); ask(order); } else status(IDLE);
   } else if (called) {                                                    // just the name
     window.__fx?.wake?.();
     expect(CALLED, "● yes? Go ahead, sir");
     speak("Yes, sir?");
-  } else window.__reflexFilming?.(text);                                  // filming: the reflex decides whether it was meant
+  } else if (window.__reflexIsFilming?.()) window.__reflexFilming(text);         // filming: the reflex decides whether it was meant
+  else note(`I heard ${quoted(text)}. If that was for me, say "Jarvis" first`, IDLE);
 }
 function takeOver(words) {
   interrupt.meant();
@@ -121,6 +170,13 @@ function takeOver(words) {
   const order = unnamed(words.replace(HOLD_ON, ""));
   if (order.length > 1 && !JUST_STOP.test(unnamed(words))) ask(order); else goOn();        // "stop" has been done by stopping
 }
+let stoppedAt = 0;
+interrupt.onBurst = () => ears?.scrap?.(1500, (text) => {
+  if (!now.speaking || isHeld("ear") || !stopIn(text)) return;
+  stoppedAt = Date.now();
+  ears?.drop?.();
+  cut(); goOn(); status(CUT_IN);
+});
 interrupt.onPause = () => { ears?.fresh?.(450); status(CUT_IN); };        // what was recorded before that is its own voice
 interrupt.onResume = () => status(now.handsFree && !now.speaking ? IDLE : "");
 
@@ -129,24 +185,53 @@ function open() {
   lamp($("j-wake"), true);
   status(IDLE);
   held = false;
-  ears = recogniser({ continuous: true, interimResults: true });
-  ears.onresult = (e) => { const last = e.results[e.results.length - 1], text = (last[0].transcript || "").trim(); if (last.isFinal && text) heard(text); };
+  ears = shows(recogniser({ continuous: true, interimResults: true }));
+  ears.onresult = (e) => { const last = e.results[e.results.length - 1], text = (last[0].transcript || "").trim(); if (last.isFinal && text) whole(text); };
   ears.onerror = (e) => { if (refusedBy(e)) { close(); status(BLOCKED); $("j-status").style.cursor = "pointer"; } };
-  ears.onend = listen;
+  ears.onend = () => { set({ hearing: false }); listen(); };
+  const mine = ears, opened = Promise.all([new Promise((ok) => { mine.onaudiostart = ok; }), interrupt.start()]);
   listen();
-  interrupt.start();
-  if (!quietly) speak("Listening mode activated, sir.");
+  if (!quietly) {                                                         // whoever has just pressed the button is about to say something
+    if (!now.strict) expect(WAITS, LISTENING);
+    greet(mine, opened);
+  }
   quietly = false;
 }
+/** Opening a microphone with echo cancelling makes the computer set up its sound anew, and a line that is playing just then stutters. So: the microphone first, then the voice. */
+async function greet(mine, opened) {
+  await Promise.race([opened, new Promise((ok) => setTimeout(ok, OPENING))]);
+  await new Promise((ok) => setTimeout(ok, SETTLED));
+  if (ears !== mine || now.hearing || now.busy || now.speaking || half) return;       // switched off again, or somebody is talking already
+  interrupt.learn(4000);
+  await speak("Listening mode activated, sir.");
+  interrupt.learn(0);
+  if (ears === mine && now.expecting && !now.busy) goOn();
+}
 function close() {
+  clearTimeout(halfTimer); half = "";
   clearTimeout(window_);
   const was = ears;
   ears = null;
-  set({ handsFree: false, expecting: false });
+  set({ handsFree: false, expecting: false, hearing: false });
   lamp($("j-wake"), false);
   status();
   try { was?.stop(); } catch { /* it wasn't listening */ }
   interrupt.stop();
+}
+/** It shows that somebody is being heard, from the first sound to the end of the sentence. Not while it is talking itself: that would be its own voice. */
+function shows(mic) {
+  mic.onspeechstart = () => { if (!now.speaking) set({ hearing: true }); };
+  mic.onspeechend = () => set({ hearing: false });
+  return mic;
+}
+/** What was heard, and what became of it: without this one doesn't know whether it was too quiet, misheard, or only not taken for an order. */
+let noted = 0;
+const quoted = (text) => `“${text.length > 60 ? `${text.slice(0, 57).trim()}…` : text.replace(/[.\s]+$/, "")}”`;
+function note(words, then = "") {
+  clearTimeout(noted);
+  status(words);
+  const shown = $("j-status").textContent;
+  if (then) noted = setTimeout(() => { if (now.handsFree && $("j-status").textContent === shown) status(then); }, 6000);
 }
 /** Open the ear, unless it is open. quiet: whoever asks says something about it. */
 export function openEar(quiet) {
@@ -156,7 +241,7 @@ export function openEar(quiet) {
 
 // ---------------------------------------------------------------- one question at the push of a button
 function talk() {
-  const mic = recogniser({ interimResults: false }), over = () => { lamp($("j-mic"), false); set({ talking: false }); rest(false); };
+  const mic = shows(recogniser({ interimResults: false })), over = () => { lamp($("j-mic"), false); set({ talking: false, hearing: false }); rest(false); };
   mic.onstart = () => { lamp($("j-mic"), true); status("● listening…"); };
   mic.onresult = (e) => ask(e.results[0][0].transcript);
   mic.onerror = (e) => { status(whatWentWrong(e?.error)); if (refusedBy(e)) $("j-status").style.cursor = "pointer"; };

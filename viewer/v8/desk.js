@@ -19,20 +19,22 @@ export const kept = {
 export const now = {
   busy: false, thinking: false,                                           // a request is being worked on; ... and it came from a person
   speaking: false,                                                        // the voice can be heard (or was paused in the middle of a line)
+  heard: "",                                                              // what the microphone took for the question that is asked next, in quotes
+  hearing: false,                                                         // somebody is talking right now, and the microphone is taking it down
   handsFree: false, talking: false, expecting: false,                     // the ear is open; push-to-talk is on; the next sentence needs no name in front of it
-  strict: kept.get("jarvis-strict") === "1", converse: false,             // never without the name; a conversation without any names at all
+  strict: kept.get("jarvis-strict") !== "0", converse: false,             // only by its name, unless somebody chose "relaxed mode" (2.5.2); a conversation without any names at all
   sharing: () => false,                                                    // whether a screen can be seen (sharing.js)
   answer: "", links: [], waiting: null,                                   // the last answer (to be read aloud), the links in it, { kind, id | task }: what a "yes" would do
 };
-const MOODS = { speak: ["SPEAKING", "#7dffd9"], think: ["THINKING", "#ffd06a"], listen: ["LISTENING", "#34d399"], idle: ["ONLINE", "#5a6b62"] };
-export const mood = () => (now.speaking ? "speak" : now.thinking ? "think" : now.handsFree || now.talking || now.expecting ? "listen" : "idle");
+const MOODS = { speak: ["SPEAKING", "#7dffd9"], think: ["THINKING", "#ffd06a"], hear: ["HEARING YOU", "#b8ffe2"], listen: ["LISTENING", "#34d399"], idle: ["ONLINE", "#5a6b62"] };
+export const mood = () => (now.speaking ? "speak" : now.thinking ? "think" : now.hearing ? "hear" : now.handsFree || now.talking || now.expecting ? "listen" : "idle");
 export function set(changes) {
   Object.assign(now, changes);
   const is = mood(), [word, color] = MOODS[is];
   $("j-orb").className = `is-${is}${$("j-orb").classList.contains("held") ? " held" : ""}`;          // orb.js draws it
   $("j-state-txt").textContent = word;
   $("j-state").style.color = color;
-  $("j-state").classList.toggle("pulse", is === "speak" || is === "think" || is === "listen");
+  $("j-state").classList.toggle("pulse", is === "speak" || is === "think" || is === "hear" || is === "listen");
 }
 
 // ---------------------------------------------------------------- requests

@@ -9,6 +9,7 @@ import { hold, isHeld, release } from "/v8/mouth.js";
 
 const VOICE_FOR = 180, AT_FIRST = 400;                                    // ms of voice before it counts; ms at the start of a line in which nothing does
 const PATIENCE = 3200, LONGEST = 25000;                                   // ms: how long to wait for words, and for somebody who goes on talking
+const BURST = 60, AFTER = 260, BETWEEN = 1100;                              // ms of voice that may be a short word ("stop" is hardly longer); how long after it to look; ms between two looks
 const FAINT = .02, TALK = .03, NORMAL = 2.6, DEAF = 6, ECHO = { start: .06, least: .02, most: .18 };
 
 let ctx = null;
@@ -22,10 +23,12 @@ for (const touch of ["pointerdown", "keydown", "touchstart"]) addEventListener(t
 export const interrupt = {
   on: kept.get("jarvis-vad") !== "0",
   onPause: () => {}, onResume: () => {},                                  // set by ear.js
+  onBurst: () => {},                                                      // too short to pause for, but it could have been "stop": ear.js has it read
   stream: null, worker: null, timer: 0,
   room: .008, demand: NORMAL,                                             // how loud the room is by itself; how many times louder a voice has to be
   echo: ECHO.start, own: 0,                                               // what comes back of the own voice; how loud that is at the moment
-  loudFor: 0, sayingFor: 0, at: 0, pausedAt: 0, deafUntil: 0,
+  burst: 0, burstAt: -1e6,
+  loudFor: 0, sayingFor: 0, at: 0, pausedAt: 0, deafUntil: 0, learnUntil: 0,
 
   async start() {
     if (this.stream || !this.on || !navigator.mediaDevices?.getUserMedia) return;
@@ -62,14 +65,22 @@ export const interrupt = {
     this.at = t;
     this.own = Math.max((saying && window.__voiceLevel) || 0, this.own * .5 ** (ms / 200));               // it comes back a little later, and rings on
     this.sayingFor = saying ? this.sayingFor + ms : 0;
+    if (t < this.learnUntil) {                                            // the greeting: this is what the own voice sounds like in this room
+      if (this.own > .15) this.echo = Math.min(ECHO.most, Math.max(this.echo, loud / this.own));
+      this.loudFor = this.burst = 0;
+      return;
+    }
     const limit = Math.max(FAINT, this.room * this.demand, 2 * this.echo * this.own);
     if (isHeld("ear") && loud > Math.max(TALK, this.room * this.demand) && t - this.pausedAt < LONGEST) this.wait();          // they are still talking
     if (loud < limit) {
       if (this.own > .15) this.echo = Math.min(ECHO.most, Math.max(ECHO.least, loud / this.own, this.echo * .5 ** (ms / 4000)));
       if (this.own < .02) this.room += (loud - this.room) * (1 - .95 ** (ms / 16));
       this.loudFor = Math.max(0, this.loudFor - 2 * ms);
+      this.burst = 0;
     } else if (now.handsFree && saying && !now.talking && t > this.deafUntil && this.sayingFor > AT_FIRST) {
       this.loudFor += ms;
+      this.burst += ms;
+      if (this.burst >= BURST && t - this.burstAt > BETWEEN) { this.burstAt = t; setTimeout(() => { if (this.stream && now.speaking && !isHeld("ear")) this.onBurst(); }, AFTER); }
       if (this.loudFor >= VOICE_FOR) { this.loudFor = 0; this.pause(); }
     } else this.loudFor = 0;
   },
@@ -91,6 +102,8 @@ export const interrupt = {
     release("ear");
     this.onResume();
   },
+  /** The line that is said now is only its own, so what comes back teaches it how loud that is: echo cancelling needs a moment too, and it would interrupt itself. 0: over. */
+  learn(ms) { this.learnUntil = ms ? performance.now() + ms : 0; },
   /** It was a person. */
   meant() { clearTimeout(this.timer); this.demand = NORMAL; this.deafUntil = performance.now() + 1200; },
   async set(on) { this.on = on; kept.set("jarvis-vad", on ? "1" : "0"); if (!on) this.stop(); else if (now.handsFree) await this.start(); },

@@ -2,12 +2,14 @@
 //   idle: turns slowly, breathes · listening: brighter, rings go out · thinking: quicker, shimmering · speaking: swells with his voice
 //   Each person picks the look and the colour: the small button beside ORB / CUBE / FACE, or "make the orb green", "orb look geodesic".
 //   Kept on the server for that person (GET and POST /api/orb), so it follows them to every device.
-// desk.js gives #j-orb the class is-idle, is-listen, is-think or is-speak, and window.__voiceLevel (0..1) while he talks.
+//   hearing: brighter still, and it swells with the voice of whoever is talking to it
+// desk.js gives #j-orb the class is-idle, is-listen, is-hear, is-think or is-speak, and window.__voiceLevel (0..1) while he talks.
 // Without 3D graphics the same sphere is drawn flat. Nothing here loads anything from another host.
 const STATES = {            // what each state asks for; the page eases from one to the next
   //            spin   breath  jitter  shimmer  push   core   ring
   idle:      { spin: .10, breath: .030, jitter: .000, shimmer: .10, push: .00, core: .55, ring: 0 },
   listening: { spin: .16, breath: .018, jitter: .002, shimmer: .22, push: .05, core: .80, ring: 1 },
+  hearing:   { spin: .28, breath: .010, jitter: .004, shimmer: .55, push: .36, core: 1.0, ring: 1 },
   thinking:  { spin: .62, breath: .012, jitter: .022, shimmer: 1.0, push: .00, core: .62, ring: 0 },
   speaking:  { spin: .22, breath: .016, jitter: .003, shimmer: .30, push: .34, core: .85, ring: 0 },
 };
@@ -20,7 +22,7 @@ const COLORS = {            // the bright colour, and the deep one behind it
   cyan: ["#3fe0ff", "#1f4fff"], violet: ["#c39bff", "#6a2bff"], emerald: ["#4ff0b0", "#0a8f6a"], amber: ["#ffc04d", "#e2571c"], rose: ["#ff8fb4", "#d61f6b"], silver: ["#e6eef5", "#6b7f96"],
 };
 const NAMES = { cyan: /cyan|blue|default|normal/, violet: /violet|purple/, emerald: /emerald|green/, amber: /amber|orange|gold|yellow/, rose: /rose|pink|red/, silver: /silver|white|gr[ae]y/ };
-const SAID = { idle: "idle", listen: "listening", think: "thinking", speak: "speaking" };
+const SAID = { idle: "idle", listen: "listening", hear: "hearing", think: "thinking", speak: "speaking" };
 const ROOM = 1.5;                       // the canvas is this much larger than the orb's box, so a loud word or a ring is never cut off
 const box = document.getElementById("j-orb"), calm = matchMedia("(prefers-reduced-motion: reduce)");
 let state = "idle", choice = { look: "nebula", color: "cyan" }, view = null;
@@ -233,7 +235,7 @@ async function start() {
     const dt = Math.min(.05, Math.max(0, (ms - last) / 1000)), t = ms / 1000; last = ms;
     if (!box.offsetParent && getComputedStyle(box).display === "none") return;       // the cube or the face is out: nothing to draw
     state = SAID[(box.className.match(/is-(\w+)/) || [])[1]] || "idle";
-    const quiet = calm.matches ? .25 : 1, heard = state === "speaking" ? Math.min(1, (window.__voiceLevel || 0) * 1.5) : state === "listening" ? .12 + .08 * Math.sin(t * 3) : 0;
+    const quiet = calm.matches ? .25 : 1, heard = state === "speaking" ? Math.min(1, (window.__voiceLevel || 0) * 1.5) : state === "hearing" ? Math.min(1, .2 + (window.__micLevel || 0) * 7) : state === "listening" ? .12 + .08 * Math.sin(t * 3) : 0;
     for (const k in now) now[k] += (STATES[state][k] - now[k]) * (1 - Math.exp(-dt * 4.5));
     level += (heard - level) * (1 - Math.exp(-dt * (heard > level ? 26 : 9)));
     angle += now.spin * dt * quiet;

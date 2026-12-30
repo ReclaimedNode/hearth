@@ -130,12 +130,21 @@
       let noise = 0.006, chunks = [], inSpeech = false, hot = 0, quietMs = 0, speechMs = 0, idleMs = 0;
       // Somebody has just started talking over Jarvis: what was recorded before that is his own voice, so leave it out.
       this.fresh = (ms) => { if (!inSpeech) return; chunks = chunks.slice(-Math.ceil(ms / frameMs)); speechMs = chunks.length * frameMs; };
+      // The last moment by itself, while the recording goes on: a short word over a long line would be lost in it. drop: what was recorded has been dealt with.
+      this.scrap = async (ms, then) => {
+        const pcm = chunks.slice(-Math.ceil(ms / frameMs)); let n = 0, o = 0; pcm.forEach((c) => (n += c.length));
+        if (!n) return;
+        const all = new Float32Array(n); pcm.forEach((c) => { all.set(c, o); o += c.length; });
+        try { const r = await fetch("/hear?role=large", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: encodeWav(down16k(all, rate)) }); if (r.ok) then(String((await r.json()).text || "").trim()); }
+        catch (e) { console.debug("[ears]", e); }
+      };
+      this.drop = () => { chunks = []; if (inSpeech) { inSpeech = false; hot = 0; this._fire("speechend"); } };
       this._fire("start"); this._fire("audiostart");
       proc.onaudioprocess = (e) => {
         if (!this._on) return;
         const x = e.inputBuffer.getChannelData(0);
         let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i];
-        const rms = Math.sqrt(s / x.length), gate = Math.max(0.012, noise * 3);
+        const rms = window.__micLevel = Math.sqrt(s / x.length), gate = Math.max(0.012, noise * 3);
         if (!inSpeech) {
           if (rms > gate) { if (++hot >= 2) { inSpeech = true; speechMs = 0; quietMs = 0; this._fire("speechstart"); } chunks.push(new Float32Array(x)); }
           else { hot = 0; noise = noise * 0.95 + rms * 0.05; chunks = chunks.slice(-2).concat([new Float32Array(x)]); idleMs += frameMs;
@@ -179,6 +188,7 @@
       try { if (this._stream) this._stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
       try { if (this._ctx) this._ctx.close(); } catch (e) {}
       this._stream = this._proc = this._ctx = null;
+      window.__micLevel = 0;
     }
     _finish() {
       if (this._ended) return;
