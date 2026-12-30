@@ -11,6 +11,19 @@ Newest first. Up to 2.2 these notes call the assistant Jarvis, the name this pro
 
 ---
 
+## 2.5.3 — 2026-12-30
+
+Only the weather. Your setup keeps working as it is, and there is nothing to do.
+
+- **A forecast is kept for at least 3 hours**, or longer when MET Norway says so. They changed their terms on November 5, 2026: half an hour is enough in the Nordic region only, and Hearth asked again after about half an hour everywhere.
+  "Now" is still the present hour: a forecast holds every hour of the next days.
+- **It is kept across a restart**, in a file of its own that only this person's hub can read (`data/weather.json`). Old forecasts are removed from it, and a damaged file does no harm.
+  In a family each person's hub keeps its own.
+- **When MET Norway says no, Hearth leaves them alone for a while**, for every place: half an hour after "too many requests", three hours after "refused", longer if they ask for it. Until then it uses the forecast it has, if that was read in the last
+  12 hours, and says from when it is. Otherwise your search does it, or it says that the forecast could not be read.
+- Two questions about one place at the same moment send one request. Forecasts travel packed (gzip), and a redirect is followed, but only within met.no.
+- Self-test **BJ** has 62 checks more.
+
 ## 2.5.2 — 2026-12-29
 
 Listening works the way one expects, and stories are stories. Your setup keeps working as it is. 2.5.0 and 2.5.1 were not published by themselves: if you come from 2.4.7, everything under them is new to you as well.

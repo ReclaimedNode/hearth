@@ -72,7 +72,7 @@ per-turn record (`/drill/connections`), whatever path it took.
 | Ears (Parakeet/Whisper server) | profile `hearing.url` (`hear.py:182`) | each utterance; warm-up at boot | A | `SENT` (`ears ...`) |
 | Ears in-process (mlx-whisper / faster-whisper) | none: `HF_HUB_OFFLINE=1` forced | boot | n/a | n/a |
 | Web search | SearXNG `web.searxng_url` (`web.py:178`) | when you ask, or the brain asks to search | C | `SENT` (`web: search via SearXNG`) |
-| Weather | en.wikipedia.org (where a place is), api.met.no (its forecast) (`weblook.py`) | when somebody asks about the weather, or says where home is | C | `CLOUD` (`cloud: web, looked up for an answer`) |
+| Weather | en.wikipedia.org (where a place is), api.met.no (its forecast; a redirect is followed only within met.no) (`weblook.py`) | when somebody asks about the weather, or says where home is; the same place at MET Norway at most every 3 hours for each person, also after a restart (`data/weather.json`), and not at all for a while after they said no (429, 403) | C | `CLOUD` (`cloud: web, looked up for an answer`) |
 | Web search without a SearXNG | api.firecrawl.dev, once a key is set; en.wikipedia.org, once it is ticked (`weblook.py`) | when you ask, or the brain asks to search | B (`web.firecrawl_key`, `web.wikipedia`) and C | `CLOUD` (`cloud: web ...`) |
 | Web page reads, site import (robots.txt, sitemap, pages) | the site (`web.py:142,238,250,257`; `languard.open_web`) | when you ask ("summarize...", "import...") | C | `WEB` (`web: ...`) |
 | Home Assistant (+ phone notifications, HA's MCP server) | `home_assistant.url` (`ha.py:43`) | house tools, notifications | A | `SENT` (`home assistant: ...`) |

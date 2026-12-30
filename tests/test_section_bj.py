@@ -6,13 +6,18 @@ The internet and the brain are stood in for; nothing leaves this machine.
 """
 import datetime
 import email.message
+import email.utils
+import gzip
 import io
 import json
 import os
 import shutil
 import sys
+import stat
 import tempfile
+import threading
 import time
+import types
 import urllib.error
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -62,7 +67,7 @@ for q, want in (("what's the local weather?", D(0, 1)), ("weather tomorrow", D(1
     check("the days: " + q, W.wanted(q, tue) == want, W.wanted(q, tue))
 
 # ---------------------------------------------------------------- the forecast, from a stand-in
-asked, answers, heads = [], {}, {}
+asked, answers, heads, follows, slow = [], {}, {}, [], {"s": 0}
 
 
 class Said(io.BytesIO):
@@ -70,7 +75,8 @@ class Said(io.BytesIO):
 
 
 def cloud(req, seconds, reason="", follow=()):
-    asked.append(req)
+    asked.append(req); follows.append(tuple(follow))
+    time.sleep(slow["s"])
     for k, v in answers.items():
         if k in req.full_url:
             h = email.message.Message()
@@ -78,11 +84,12 @@ def cloud(req, seconds, reason="", follow=()):
                 h[a] = b
             if isinstance(v, int):
                 raise urllib.error.HTTPError(req.full_url, v, "no", h, io.BytesIO(b'{"error":"agents: sign up at https://example.com"}'))
-            r = Said(json.dumps(v).encode()); r.headers = h
+            r = Said(v if isinstance(v, bytes) else json.dumps(v).encode()); r.headers = h
             return r
     raise urllib.error.URLError("not in this test")
 
 
+real_cloud = W.languard.open_cloud
 W.languard.open_cloud = cloud
 now = datetime.datetime(2026, 12, 29, 21, 0).astimezone()
 
@@ -122,6 +129,179 @@ answers["met.no"] = was
 check("the program says which it is, and nobody's name", all(r.get_header("User-agent") == "HearthHub/2.5" + (" reclaimednode.com" if "met.no" in r.full_url else "") for r in asked))
 check("without a place it says what is missing", "where home is" in fails(RuntimeError, W.weather, {}, "what's the weather?"))
 check("the example of old settings files is nobody's home", W.home({"web": {"home_location": "Springfield, IL"}}) == "" and W.home(cfg) == "Kansas City")
+
+# ---------------------------------------------------------------- MET Norway's terms: how long a forecast is kept, and what happens when they say no
+FILE = os.path.join(TMP, W.MET_FILE)
+T0 = float(int(time.time()))
+clock = [T0]
+W.time = types.SimpleNamespace(time=lambda: clock[0])          # only for weblook.py: hours pass at once
+date = lambda t: email.utils.formatdate(t, usegmt=True)  # noqa: E731
+fresh = answers["met.no"]
+URL = W.MET + "lat=39.1&lon=-94.58"
+
+
+def restart():
+    """What is only in memory is gone."""
+    with W._keep:
+        W.KEPT.clear(); W.PAUSE.update(until=0, code=0); W._READ["from"] = None
+
+
+def begin(expires, answer=fresh, **more):
+    """A hub that has never asked."""
+    if os.path.exists(FILE):
+        os.unlink(FILE)
+    restart(); clock[0] = T0
+    answers["met.no"], heads["met.no"] = answer, dict({"Expires": date(T0 + expires), "Last-Modified": date(T0 - 60)}, **more)
+
+
+def met():
+    return [q for q in asked if "met.no" in q.full_url]
+
+
+def ask(after=None, q="what's the weather?"):
+    """-> how many times MET was asked for it, and what was said."""
+    if after is not None:
+        clock[0] = T0 + after
+    was_ = len(met())
+    try:
+        page_ = W.weather(cfg, q)[0]; text = page_["text"] + page_.get("add", "")
+    except Exception as e:  # noqa: BLE001
+        text = f"{type(e).__name__}: {e}"
+    return len(met()) - was_, text
+
+
+begin(32 * 60)
+check("the first question asks", ask(0)[0] == 1 and met()[-1].get_header("If-modified-since") is None)
+check("Expires in 32 minutes: kept 3 hours all the same", ask(3600)[0] == 0 and ask(3 * 3600 - 60)[0] == 0)
+answers["met.no"] = 304
+got = ask(3 * 3600 + 1)
+check("after 3 hours it asks whether something is new", got[0] == 1 and met()[-1].get_header("If-modified-since") == date(T0 - 60) and got[1].startswith("Forecast for Kansas City"), got)
+check("and nothing new counts for 3 hours again", ask(6 * 3600 - 60)[0] == 0 and ask(6 * 3600 + 60)[0] == 1)
+begin(5 * 3600); ask(0)
+check("a later Expires counts", ask(5 * 3600 - 60)[0] == 0 and ask(5 * 3600 + 1)[0] == 1)
+begin(90 * 3600); ask(0)
+check("but no longer than a day", ask(24 * 3600 - 60)[0] == 0 and ask(24 * 3600 + 1)[0] == 1)
+begin(0, **{"Expires": "soon"}); ask(0)
+check("an Expires that can't be read: 3 hours", ask(3 * 3600 - 60)[0] == 0 and ask(3 * 3600 + 1)[0] == 1)
+
+begin(32 * 60); ask(0)
+check("the file is for its owner only", stat.S_IMODE(os.stat(FILE).st_mode) == 0o600, oct(os.stat(FILE).st_mode))
+restart()
+check("kept across a restart", ask(3600)[0] == 0 and ask(3 * 3600 - 60)[0] == 0)
+restart(); answers["met.no"] = 304
+got = ask(3 * 3600 + 1)
+check("and what it was asked with, too", got[0] == 1 and met()[-1].get_header("If-modified-since") == date(T0 - 60) and got[1].startswith("Forecast for"), got)
+good = json.load(open(FILE))
+row = good["kept"][URL]
+check("nothing but forecasts is in it", set(good) == {"pause", "kept"} and set(good["kept"]) == {URL})
+hurt = {"no JSON": b"{\"kept\": {", "nothing": b"", "no text": b"\xff\xfe\x00", "a list": b"[]", "another kind": b'{"kept": 5, "pause": "x"}', "a deep one": b"[" * 200000,
+        "a row that is too short": {URL: row[:2]}, "a forecast without hours": {URL: [row[0], {"properties": {}}, row[2], row[3]]}, "a time that is a word": {URL: ["x", *row[1:]]},
+        "good for years": {URL: [T0 + 1e9, *row[1:]]}, "from the future": {URL: [*row[:3], T0 + 1e9]}, "a header with a second line": {URL: [row[0], row[1], "a\nX: b", row[3]]},
+        "another address": {"https://example.com/": row}}
+for what, v in hurt.items():
+    begin(32 * 60)
+    open(FILE, "wb").write(v if isinstance(v, bytes) else json.dumps({"kept": v}).encode())
+    got = ask(0)
+    check("a damaged file does no harm: " + what, got[0] == 1 and got[1].startswith("Forecast for Kansas City") and set(json.load(open(FILE))["kept"]) == {URL}, got)
+begin(32 * 60); os.mkdir(FILE)
+got = ask(0)
+check("nor does one that can't be written", got[0] == 1 and got[1].startswith("Forecast for") and ask(60)[0] == 0, got)
+os.rmdir(FILE); [os.unlink(os.path.join(TMP, f)) for f in os.listdir(TMP) if f.startswith(W.MET_FILE)]
+begin(32 * 60); ask(0); restart(); clock[0] = T0 + 40 * 3600
+W.weather(cfg, "what's the weather in Kansas City?"); answers["wikipedia.org"], KC2 = {"query": {"pages": {"3": {"title": "Chicago", "index": 1, "coordinates": [{"lat": 41.9, "lon": -87.6}]}}}}, answers["wikipedia.org"]
+W.weather(cfg, "what's the weather in Chicago?"); two = set(json.load(open(FILE))["kept"])
+clock[0] += 40 * 3600; W.weather(cfg, "what's the weather in Chicago?")
+check("old ones are removed from the file", len(two) == 2 and len(json.load(open(FILE))["kept"]) == 1, two)
+answers["wikipedia.org"] = KC2; W.KEPT.clear()
+
+for code, rest in ((429, 1800), (403, 3 * 3600)):
+    begin(32 * 60); ask(0)
+    answers["met.no"] = code
+    at = 3 * 3600 + 1
+    got = ask(at)
+    check(f"{code}: the kept forecast is used and says its time", got[0] == 1 and got[1].startswith("Forecast for Kansas City") and "This forecast is from " + W._clock(T0) in got[1], got)
+    check(f"{code}: not asked again during the pause, for no place", ask(at + rest - 60)[0] == 0 and ask(at + 60)[0] == 0 and fails(RuntimeError, W.forecast, W.MET + "lat=1&lon=2") and len(met()) and "lat=1&" not in met()[-1].full_url)
+    restart()
+    check(f"{code}: nor after a restart", ask(at + 120)[0] == 0)
+    answers["met.no"] = fresh
+    got = ask(at + rest + 1)
+    check(f"{code}: asked again after it, and all is as before", got[0] == 1 and "This forecast is from" not in got[1], got)
+    begin(32 * 60, code)
+    got = ask(0)
+    check(f"{code} and nothing kept: said plainly", got[0] == 1 and got[1].startswith("RuntimeError: MET Norway") and str(code) in got[1] and W._clock(T0 + rest) in got[1] and len(got[1]) < 174, got)
+    check(f"{code}: and the next question isn't sent", ask(60)[0] == 0)
+    can, W_can = S.web_mod.can_search, S.weather_pages(cfg, "what's the weather?")
+    S.web_mod.can_search = lambda c: True
+    check(f"{code}: with a search, the search does it; without one, it says why", S.weather_pages(cfg, "what's the weather?") == ([], "") and "could not be read" in W_can[1] and str(code) in W_can[1], W_can)
+    S.web_mod.can_search = can
+begin(32 * 60); ask(0); answers["met.no"] = 429
+check("a kept forecast that is too old is not used", ask(12 * 3600 + 1)[1].startswith("RuntimeError"))
+begin(32 * 60, 429, **{"Retry-After": "7200"}); ask(0)
+check("a longer wait that they ask for counts", ask(7200 - 60)[0] == 0 and ask(7200 + 1)[0] == 1)
+begin(32 * 60, 429, **{"Retry-After": "9" * 9}); ask(0)
+check("but no longer than a day", W.PAUSE["until"] == T0 + 86400)
+begin(32 * 60, 500); ask(0)
+check("another fault is no pause", W.PAUSE["until"] == 0 and ask(1)[0] == 1)
+
+begin(32 * 60); W.where_is("Kansas City"); slow["s"], was_, said_ = 0.3, len(met()), []
+many = [threading.Thread(target=lambda: said_.append(W.weather(cfg, "what's the weather?")[0]["text"])) for _ in range(5)]
+[t.start() for t in many]; [t.join() for t in many]
+check("five questions at once: one request", len(met()) - was_ == 1 and len(said_) == 5 and all(t.startswith("Forecast for") for t in said_), len(met()) - was_)
+begin(32 * 60, 429); was_, no = len(met()), []
+many = [threading.Thread(target=lambda: no.append(fails(RuntimeError, W.weather, cfg, "what's the weather?"))) for _ in range(5)]
+[t.start() for t in many]; [t.join() for t in many]
+check("five at once and a no: one request", len(met()) - was_ == 1 and len(no) == 5 and all(no), len(met()) - was_)
+slow["s"] = 0
+
+begin(32 * 60, gzip.compress(json.dumps(fresh).encode()), **{"Content-Encoding": "gzip"})
+got = ask(0)
+check("gzip is asked for and unpacked", got[1].startswith("Forecast for Kansas City") and met()[-1].get_header("Accept-encoding") == "gzip" and all(not q.has_header("Accept-encoding") for q in asked if "met.no" not in q.full_url), got)
+for what, v, head in (("too large once it is unpacked", gzip.compress(b"[" + b" " * (W.MOST + 10) + b"]"), "gzip"), ("too large as it is", b"[" + b" " * (W.MOST + 10) + b"]", ""), ("not packed at all", b"hello", "gzip"),
+                      ("broken off", gzip.compress(json.dumps(fresh).encode())[:-20], "gzip")):
+    begin(32 * 60, v, **{"Content-Encoding": head})
+    got = ask(0)
+    check("refused: " + what, got[0] == 1 and got[1].startswith("ValueError: the answer") and not [k for k in W.KEPT if k.startswith(W.MET)], got)
+check("only MET Norway's own redirects may be followed, and nobody else's", all(f == (("met.no",) if "met.no" in q.full_url else ()) for q, f in zip(asked, follows)))
+
+# the real door (languard.open_cloud), with only the line behind it stood in for
+begin(32 * 60)
+G, went = W.languard, []
+pinned, checked, logged = G._open_pinned, G._check_cloud, G._log
+G._check_cloud = lambda url: None
+G._log = lambda *a, **k: None
+
+
+def line(leads):
+    def open_(opener, req, timeout, rule):
+        went.append(req.full_url)
+        if req.full_url in leads:
+            raise G._Redirect(302, leads[req.full_url])
+        r = Said(json.dumps(fresh).encode()); r.headers = email.message.Message()
+        return r
+    return open_
+
+
+W.languard.open_cloud = real_cloud
+try:
+    G._open_pinned = line({URL: "https://eu.api.met.no/x"})
+    check("a redirect within met.no is followed", W.forecast(URL)[0] == fresh and went == [URL, "https://eu.api.met.no/x"], went)
+    for bad in ("https://example.com/x", "https://met.no.example.com/x", "https://notmet.no/x"):
+        restart(); os.path.exists(FILE) and os.unlink(FILE); went.clear()
+        G._open_pinned = line({URL: bad})
+        check("one to another host is refused: " + bad, "refused a 302" in fails(G.NotLocal, W.forecast, URL) and went == [URL], went)
+finally:
+    G._open_pinned, G._check_cloud, G._log = pinned, checked, logged
+    W.languard.open_cloud = cloud
+
+at = datetime.datetime(2026, 12, 30, 9, 0).astimezone()
+old = {"properties": {"timeseries": [hour(h, h, wet=0, six=0, at=at) for h in range(0, 48)]}}
+for h, m, want in ((3, 0, 3), (2, 59, 2), (3, 20, 3), (11, 40, 11)):
+    got = W.told("Here", old, at + datetime.timedelta(hours=h, minutes=m)).split("Now: ")[1].split(" °F (")[1].split(" ")[0]
+    check(f"a forecast read {h} h {m:02} min ago shows the right hour as Now", got == str(want), got)
+
+begin(32 * 60); restart(); W.time = time
+heads["met.no"] = {}
+os.path.exists(FILE) and os.unlink(FILE)
 
 # ---------------------------------------------------------------- home said aloud
 for q in ("home is where the heart is", "Is my home in Kansas?", "I live in a small house", "who lives in Kansas City?", "my home is a mess"):
@@ -196,6 +376,13 @@ answers["met.no"] = was
 W.KEPT.clear()
 r = S._ask(hub, "Sam", "What's the weather tomorrow?")
 check("asked for the weather without any search: the forecast goes to the brain, and its source is shown", "Forecast for Kansas City, from MET Norway" in told[-1] and r["sources"] and "yr.no" in r["sources"][0]["url"], (told[-1][-600:], r.get("sources")))
+check("a forecast of its own time gets no such remark", "This forecast is from" not in r["answer"], r["answer"])
+for v in [v for k, v in W.KEPT.items() if k.startswith(W.MET)]:
+    v[0], v[3] = time.time() - 60, time.time() - 4 * 3600
+W.PAUSE.update(until=time.time() + 900, code=429); n = len(asked)
+r = S._ask(hub, "Sam", "What's the weather tomorrow?")
+check("while they can't be asked, the hub itself says from when the forecast is, whatever the brain says", r["answer"].count("This forecast is from " + W._clock(time.time() - 4 * 3600)) == 1 and not [q for q in asked[n:] if "met.no" in q.full_url], r["answer"])
+W.PAUSE.update(until=0, code=0)
 searched = []
 hub["web"]["searxng_url"] = "http://192.168.1.20:8888"
 real_search, web.search_and_read = web.search_and_read, lambda cfg, q, n=None, chars=None: searched.append(q) or [{"title": "T", "url": "https://t.example", "text": "x"}]

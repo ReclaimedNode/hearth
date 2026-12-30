@@ -1498,6 +1498,7 @@ def web_answer(cfg, person, question, mode, brain, where, notes, ids, hist, page
                                                    "I could not reach the web just now, sir. " + note.strip("()\n "))
     if CLAIM_RE.search(text):
         text = "I'm afraid I can't do that by talking, sir. Nothing has been changed."
+    text = " ".join([text] + [p["add"] for p in pages if p.get("add")])      # what has to be said about a page, whatever the brain made of it (2.5.3: an older forecast)
     cited_w = [c for c in dict.fromkeys(re.findall(r"\[(W\d+)\]", text)) if any(s["id"] == c for s in sources)]
     used_sources = [s for s in sources if s["id"] in cited_w] or sources
     cited = [int(c) for c in re.findall(r"\[(\d+)\]", text) if int(c) in ids]

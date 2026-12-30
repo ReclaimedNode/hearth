@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 import languard
 
@@ -46,13 +47,33 @@ _WHEN = set("the a an my our me us today tonight tomorrow this next now general 
 _WEEK = re.compile(r"\b(?:week(?!end)|next (?:few )?days|(?:\d+|three|four|five|six|seven)[ -]days?|coming days|extended|long[ -]range)\b", re.I)
 NEWS_RE = re.compile(r"\b(?:news|headlines?|breaking|what happened (?:today|yesterday|this week))\b", re.I)
 
-KEPT = {}                                      # url -> [good until, what it said, its Last-Modified]: MET asks for that
+KEPT = {}                                      # url -> [good until, what it said, its Last-Modified, when it was asked]: MET asks for that
 _keep = threading.Lock()
+MOST = 3_000_000                               # an answer may be this large, also once it is unpacked
 REST = {"until": 0, "why": "", "key": ""}      # Firecrawl said no: left alone until then
 
 
+def _body(r):
+    """What came back, unpacked if it was sent packed. Neither what arrives nor what is in it may be larger than MOST."""
+    raw = r.read(MOST + 1)
+    if str((r.headers.get("Content-Encoding") if r.headers else "") or "").strip().lower() in ("gzip", "x-gzip"):
+        z = zlib.decompressobj(31)
+        try:
+            raw = z.decompress(raw, MOST + 1) if len(raw) <= MOST else raw
+        except zlib.error as e:
+            raise ValueError(f"the answer can't be unpacked ({e})") from None
+        if len(raw) <= MOST and not z.eof:
+            raise ValueError("the answer broke off")
+    if len(raw) > MOST:
+        raise ValueError("the answer is too large")
+    return raw
+
+
 def _get(url, seconds=12, hold=0):
-    now, head = time.time(), {"User-Agent": MET_AGENT if url.startswith(MET) else AGENT, "Accept": "application/json"}
+    met = url.startswith(MET)
+    now, head = time.time(), {"User-Agent": MET_AGENT if met else AGENT, "Accept": "application/json"}
+    if met:
+        head["Accept-Encoding"] = "gzip"
     with _keep:
         for k in [k for k, v in KEPT.items() if v[0] < now - 86400]:
             KEPT.pop(k)
@@ -62,8 +83,8 @@ def _get(url, seconds=12, hold=0):
     if was and was[2]:
         head["If-Modified-Since"] = was[2]
     try:
-        with languard.open_cloud(urllib.request.Request(url, headers=head), seconds, reason="cloud: web, looked up for an answer") as r:
-            d, h = json.loads(r.read(3_000_000)), r.headers
+        with languard.open_cloud(urllib.request.Request(url, headers=head), seconds, reason="cloud: web, looked up for an answer", follow=("met.no",) if met else ()) as r:
+            d, h = json.loads(_body(r)), r.headers
     except urllib.error.HTTPError as e:
         if e.code != 304 or not was:
             raise
@@ -75,8 +96,92 @@ def _get(url, seconds=12, hold=0):
         except (TypeError, ValueError, AttributeError):
             pass
         with _keep:
-            KEPT[url] = [good, d, (h.get("Last-Modified") if h else "") or (was[2] if was else "")]
+            KEPT[url] = [good, d, (h.get("Last-Modified") if h else "") or (was[2] if was else ""), now]
     return d
+
+
+# ---------------------------------------------------------------- MET Norway's terms (revised Nov 5, 2026; api.met.no/doc/TermsOfService)
+# A forecast is kept 30 minutes in the Nordic region and 3 hours in the rest of the world, at the least, and is never asked for again before its Expires.
+# They don't say where the region ends, so it is 3 hours everywhere. What is kept outlives a restart: a hub that has just started may not ask any sooner.
+MET_HOLD = 3 * 3600
+MET_OLD = 12 * 3600                            # while they can't be asked, one that was read this long ago still helps. They make a new one every 6 hours
+MET_REST = {429: 1800, 403: 3 * 3600}          # 429, too many requests: soon over. 403: they don't want this program, and asking again changes nothing
+MET_FILE = "weather.json"                      # in the private folder: it says which places somebody asked about
+PAUSE = {"until": 0, "code": 0}                # they said no: not asked again until then, for any place
+_READ = {"from": None}                         # the file that was read
+_one = [threading.Lock() for _ in range(16)]   # two questions about one place at the same moment: the second waits, and finds what the first got
+
+
+def _number(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and abs(x) < 1e12
+
+
+def _met_load():
+    """What was kept before a restart. A file that is missing or damaged is no reason not to answer: what can't be used is left out. (_keep is held)"""
+    import tools
+    path = os.path.join(tools.DATA, MET_FILE)
+    if _READ["from"] == path:
+        return
+    _READ["from"], now = path, time.time()
+    try:
+        d = tools.load_json(MET_FILE, {})
+        rows, no = d.get("kept") or {}, d.get("pause") or {}
+        if _number(no.get("until")) and now < no["until"] <= now + 86400 and no.get("code") in MET_REST:
+            PAUSE.update(until=no["until"], code=no["code"])
+        rows = list(rows.items())
+    except Exception:  # noqa: BLE001 - whatever is in it
+        return
+    for url, v in rows:
+        try:
+            good, said, changed, asked = v
+            told("", said)                                      # can it be read out?
+            if url.startswith(MET) and _number(good) and _number(asked) and isinstance(changed, str) and "\n" not in changed and now - 86400 < good <= now + 86400 and asked <= now:
+                KEPT.setdefault(url, [good, said, changed, asked])
+        except Exception:  # noqa: BLE001
+            continue
+
+
+def _met_save():
+    """(_keep is held)"""
+    import tools
+    now = time.time()
+    try:
+        tools.save_json(MET_FILE, {"pause": dict(PAUSE) if PAUSE["until"] > now else {}, "kept": {k: v for k, v in KEPT.items() if k.startswith(MET) and v[0] > now - 86400}}, private=True)
+    except (OSError, TypeError, ValueError):                    # a full disk: then it is asked again after a restart
+        pass
+
+
+def _clock(t):
+    at = datetime.datetime.fromtimestamp(t)
+    return f"{at:%A} at {at.hour % 12 or 12}:{at:%M} {'AM' if at.hour < 12 else 'PM'}"
+
+
+def forecast(url):
+    """-> (what MET Norway says, 0), or (what they said earlier, when) while they can't be asked."""
+    with _keep:
+        _met_load()
+    with _one[hash(url) % len(_one)]:
+        now = time.time()
+        with _keep:
+            was, code = KEPT.get(url), PAUSE["code"] if PAUSE["until"] > now else 0
+        if was and was[0] > now:
+            return was[1], 0
+        if not code:
+            try:
+                d = _get(url, hold=MET_HOLD)
+                with _keep:
+                    _met_save()
+                return d, 0
+            except urllib.error.HTTPError as e:
+                if e.code not in MET_REST:
+                    raise
+                code, more = e.code, str((e.headers.get("Retry-After") if e.headers else "") or "").strip()
+                with _keep:
+                    PAUSE.update(until=max(PAUSE["until"], now + max(MET_REST[code], min(86400, int(more)) if re.fullmatch(r"[0-9]{1,9}", more) else 0)), code=code)
+                    _met_save()
+        if was and now - was[3] < MET_OLD:
+            return was[1], was[3]
+        raise RuntimeError(("MET Norway has too many requests" if code == 429 else "MET Norway refused") + f" (HTTP {code}). It is asked again after {_clock(PAUSE['until'])}")
 
 
 # ---------------------------------------------------------------- home
@@ -196,7 +301,7 @@ def told(name, d, now=None, days_=None):
     """The forecast in words. Days and times by the hub's clock. days_: only these, or all that there are."""
     rows = [(datetime.datetime.fromisoformat(t["time"].replace("Z", "+00:00")).astimezone(), t["data"]) for t in d["properties"]["timeseries"]]
     now = now or datetime.datetime.now().astimezone()
-    near = [r for r in rows if r[0] >= now - datetime.timedelta(hours=1)] or rows
+    near = [r for r in rows if r[0] > now - datetime.timedelta(hours=1)] or rows
     x = near[0][1]["instant"]["details"]
     nxt = near[0][1].get("next_1_hours") or near[0][1].get("next_6_hours") or {}
     out = [f"Forecast for {name}, from MET Norway. Times and days by the hub's clock.",
@@ -233,9 +338,10 @@ def weather(cfg, question):
     at = where_is(place)
     if not at:
         raise RuntimeError(f"no place called “{place}” was found")
-    d = _get(MET + urllib.parse.urlencode({"lat": at[1], "lon": at[2]}), hold=1800)
+    d, since = forecast(MET + urllib.parse.urlencode({"lat": at[1], "lon": at[2]}))
+    old = {"add": f"(This forecast is from {_clock(since)}: MET Norway can't be asked again at the moment.)"} if since else {}      # the hub says it: a brain may leave it out
     return [{"title": f"Weather for {at[0]} (MET Norway)", "url": f"https://www.yr.no/en/forecast/daily-table/{at[1]},{at[2]}", "snippet": "",
-             "text": told(at[0], d, days_=wanted(question, datetime.date.today()))}]
+             "text": told(at[0], d, days_=wanted(question, datetime.date.today())), **old}]
 
 
 # ---------------------------------------------------------------- a search without a search server

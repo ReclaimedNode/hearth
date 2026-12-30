@@ -98,7 +98,7 @@ Models stay on the LAN; Hearth himself may use the internet (`web.py`, `config.j
 | say | what happens |
 |---|---|
 | "Summarize example.com/blog" (any address in the question) | the page is read (menus, footers, scripts dropped) and answered from, with the source linked |
-| "What's the weather?", "will it rain on Friday?", "weather in Chicago this weekend" | the forecast of MET Norway (`weblook.py`, no key, no search server), for the place named or for home: "home is Kansas City, Missouri" (kept for that person), or `web.home_location` |
+| "What's the weather?", "will it rain on Friday?", "weather in Chicago this weekend" | the forecast of MET Norway (`weblook.py`, no key, no search server), for the place named or for home: "home is Kansas City, Missouri" (kept for that person), or `web.home_location`. A forecast is kept at least 3 hours, as MET Norway's terms want it, and across a restart (`data/weather.json`); while they can't be asked, one of the last 12 hours is used and says from when it is |
 | "Search the web for …", "what's the latest …", or a question the notes don't touch | search through **SearXNG on the LAN** (`web.searxng_url`); without one through Firecrawl (`web.firecrawl_key`, never for a child) or Wikipedia (`web.wikipedia`), if you chose that. Top 3 results read, answer cites them `[W1]` |
 | anything else the notes don't cover | the brain may answer `[SEARCH: words]`; the server searches and asks again with the pages |
 | "Remember this page" / "remember https://…" | the page is saved as a note in `notes/remembered/`, source at the top |
