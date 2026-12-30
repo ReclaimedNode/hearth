@@ -78,6 +78,20 @@ asked.length = 0; says("Tell me about the weather."); ok("by its name only: a se
 says("Hey Jarvis, tell me a joke."); ok("by its name only: with it, it is asked", asked.join() === "tell me a joke.");
 asked.length = 0; E.goOn(); ok("by its name only: after an answer it needs the name again", !now.expecting); says("What about Sunday?"); ok("by its name only: a follow-up without it does nothing", !asked.length);
 says("Jarvis."); says("What time is it?"); ok("the name alone, and then the question", asked.join() === "What time is it?");
+// strict, the way it starts (desk.js): only when it is spoken to
+D.set({ strict: true, expecting: false, handsFree: true, busy: false, speaking: false, hearing: false }); globalThis.__reflexHear = null;
+const no = (t) => { D.set({ expecting: false }); M.T.spoke = 0; asked.length = 0; says(t); return !asked.length && !M.T.spoke; }, yes = (t, q) => { D.set({ expecting: false }); asked.length = 0; says(t); return asked.join("|") === q; };
+for (const t of ["What a lovely morning.", "Yes.", "Thank you.", "I told Jarvis about it yesterday.", "Me and Jarvis had a talk.", "Jarvis is slow today.", "Jarvis said it would rain.", "Did you ask Jarvis what time it is?", "Stop.", "Can you turn that off?"]) ok("strict: not for it: " + t, no(t));
+for (const [t, q] of [["Jarvis, what time is it?", "what time is it?"], ["Hey Jarvis turn on the lights", "turn on the lights"], ["Okay, Jarvis, is it raining?", "is it raining?"], ["Jarvis is it raining", "is it raining"], ["Jarvis is the door shut?", "is the door shut?"],
+  ["What time is it, Jarvis?", "What time is it"], ["That's enough of that. Jarvis, play some music.", "play some music."], ["Good morning, Jarvis, how are you?", "how are you?"]]) ok("strict: for it: " + t, yes(t, q));
+M.said.lately = "It is noon, sir."; M.said.ended = 0; E.goOn(); ok("strict: after an answer it waits for its name", !now.expecting && line().includes("say")); asked.length = 0; says("And tomorrow then?"); ok("and leaves the next sentence alone", !asked.length);
+M.said.lately = "Shall I send it, sir?"; E.goOn(); asked.length = 0; says("Yes, please."); ok("strict: not even a yes counts without it", !asked.length); says("Jarvis, yes."); ok("with it, it does", asked.join() === "yes."); M.said.lately = "";
+asked.length = 0; D.set({ expecting: false }); says("Jarvis."); ok("strict: the name alone, then the question", !asked.length && now.expecting); says("What time is it?"); ok("which needs no name", asked.join() === "What time is it?");
+const over = (t) => { D.set({ speaking: true, expecting: false }); M.said.line = M.said.lately = LINE; M.T.held = true; M.T.cut = M.T.resumed = 0; asked.length = 0; says(t); const r = [M.T.cut > 0, asked.join()]; D.set({ speaking: false }); M.T.held = false; M.said.line = M.said.lately = ""; return r; };
+ok("strict: people talking while it talks don't stop it", !over("Pass me the salt, will you?")[0] && M.T.resumed === 1);
+ok("strict: stop does, and asks nothing", over("Stop.").join() === "true,"); await rest(2600);
+ok("strict: so does its name, with what follows", over("Jarvis, what about Sunday?").join() === "true,what about Sunday?");
+D.set({ handsFree: true }); click(); await rest(20); click(); ok("strict: the button opens the ear, and the name is still needed", now.handsFree && !now.expecting);
 console.log(out.join("\n")); process.exit(0);
 """
 # The real interrupt.js, told how loud it is 60 times a second: its own voice coming back, and somebody's short words over it.
@@ -106,6 +120,15 @@ def check(what, yes):
     print(("PASS " if yes else "FAIL ") + what)
 
 
+import re  # noqa: E402
+import name_link  # noqa: E402
+served = name_link.page(open(os.path.join(V8, "ear.js"), encoding="utf-8").read(), "Hearth")
+wake = re.compile(re.search(r"const SPOKEN_TO = /(.*)/i;", served).group(1), re.I)
+for t in ("Heart rate was high today.", "Hearth and home.", "Heart of the matter.", "I love the hearth.", "The heart is a muscle."):
+    check("a household's own name: not for it: " + t, not wake.search(t))
+for t in ("Hearth, what time is it?", "Hey Hearth turn on the lights", "Heart, what time is it?", "Heart what time is it", "Hearth."):
+    check("a household's own name: for it: " + t, bool(wake.search(t)))
+
 node = shutil.which("node")
 if node:
     work = tempfile.mkdtemp(prefix="hearth-be-")
@@ -119,7 +142,7 @@ if node:
     lines = [x for x in p.stdout.splitlines() if x[:5] in ("PASS ", "FAIL ")]
     for x in lines:
         check(x[5:], x.startswith("PASS"))
-    check("all of the page's part ran", p.returncode == 0 and len(lines) == 46)
+    check("all of the page's part ran", p.returncode == 0 and len(lines) == 74)
     if p.returncode:
         print(p.stderr[-800:])
     work = tempfile.mkdtemp(prefix="hearth-be-")
@@ -135,7 +158,6 @@ else:
     print("SKIP: node is not installed")
 
 os.environ.setdefault("HEARTH_TEST", "1")
-import re  # noqa: E402
 _src = open(os.path.join(ROOT, "server.py"), encoding="utf-8").read()
 _at = _src.index("MADE_UP_RE = ")
 _ns = {"re": re}

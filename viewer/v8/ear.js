@@ -18,6 +18,16 @@ const BLOCKED = "the microphone is blocked, sir. Click here to test it", CLICK_H
 // is served, and the words that recognisers write instead of it for heardwrong. Group 1 is what comes after the name.
 const WAKE = "Jarvis" === "J" + "arvis" ? /\b(?:(?:hey|okay|ok) )?(?:jarvis|jervis|javis|jivis)(?:\s+a\.?\s?i\.?)?\b[\s,.]*(.*)$/i
   : /(?:^\W*|[.!?,]\s+|\b(?:hey|okay|ok|hi|hello|good (?:morning|afternoon|evening|night)|thanks|thank you|yes|no|please|so)[\s,]+)(?:jarvis|jervis|javis|jivis|heardwrong)(?:\s+a\.?\s?i\.?)?(?![\w'’])(?!\s+(?:nights?|mornings?|afternoons?|evenings?|is|was|the|and|or|at|to|through|until|by)\b)[\s,.]*(.*)$/i;
+// Strict (that is how it starts): the name counts only where somebody is spoken to, whatever the name is: first in a sentence, with a "hey" or "please" before it, or last
+// after a comma. What is only written like the name ("heart") needs a comma or an order behind it: "heart rate" is none. "I told Jarvis about it", "me and Jarvis" and "Jarvis is slow today" are talk about it, "Jarvis is it raining" and "Jarvis is the door shut?" are questions to it.
+const SPOKEN_TO = /(?:\b(?:hey|okay|ok)[\s,]+(?:jarvis|jervis|javis|jivis|(?:heardwrong)(?=[,.!?]|\s*$|\s+(?:what|who|when|where|which|why|how|is|are|can|could|would|will|do|does|did|please|tell|turn|switch|set|remind|play|stop|show|open|close|start|call|send|find|look|search|give|read|make|add|put)\b))(?:\s+a\.?\s?i\.?)?(?![\w'’])|(?:^\W*|[.!?…]\s+)(?:(?:hi|hello|good (?:morning|afternoon|evening|night)|thanks|thank you|yes|no|please|so|and|now|well|oh|um|uh|right|alright)[\s,]+){0,2}(?:jarvis|jervis|javis|jivis|(?:heardwrong)(?=[,.!?]|\s*$|\s+(?:what|who|when|where|which|why|how|is|are|can|could|would|will|do|does|did|please|tell|turn|switch|set|remind|play|stop|show|open|close|start|call|send|find|look|search|give|read|make|add|put)\b))(?:\s+a\.?\s?i\.?)?(?![\w'’])(?!\s+(?:nights?|mornings?|afternoons?|evenings?|and|or|at|to|through|until|by|said|says)\b)(?!\s+(?:is|was|has|had|does|did)\b(?!.*\?|\s+(?:it|there|that|this|my|our|your|he|she|they|we|you|i|any\w*|some\w*)\b)))[\s,.]*(.*)$/i;
+const AT_THE_END = /^\s*(\S.*?),\s*(?:jarvis|jervis|javis|jivis)[\s.!?]*$/i;               // "What time is it, Jarvis?"
+/** Is it called? [1] is what it is asked, "" for the name alone. */
+function calls(text) {
+  if (!now.strict) return text.match(WAKE);
+  const by = text.match(SPOKEN_TO);
+  return by?.[1].trim() ? by : text.match(AT_THE_END) || by;
+}
 const IN_FRONT = /^\s*(?:(?:hey|okay|ok) )?(?:jarvis|jervis|javis|jivis)(?:\s+a\.?\s?i\.?)?[\s,.]*/i;
 const CALLS_OUT = /(?:^|\s)(?:hey )?jarvis\b|^\s*(?:stop|wait|hold on|hang on|cancel|actually|pause|one sec(?:ond)?)\b/i;
 const HOLD_ON = /^\s*(?:stop|wait|hold on|hang on|cancel|actually|pause|one sec(?:ond)?)[\s,.!]*/i;
@@ -47,7 +57,7 @@ function withoutTail(text) {
 }
 /** Somebody talked over it: their words without its own in front. "" when there were none. */
 function theirs(text) {
-  const spaced = (t) => ` ${small(t).join(" ")} `, line = spaced(said.line || said.lately), called = (text.match(WAKE)?.[1] || "").trim();
+  const spaced = (t) => ` ${small(t).join(" ")} `, line = spaced(said.line || said.lately), called = (calls(text)?.[1] || "").trim();
   if (called && !line.includes(spaced(called))) return `Jarvis, ${called}`;                // the line itself may have the name in it
   const words = text.trim().split(/\s+/);
   let own = 0;
@@ -97,7 +107,8 @@ export function noLonger() {
   set({ expecting: false });
   if (now.handsFree) status(IDLE);
 }
-/** After an answer: go on listening. In a conversation, with the screen shared or while the eyes or a focus session are on, there is no end to it. */
+/** After an answer: in strict mode it waits for its name again. Otherwise it goes on listening; in a conversation, with the screen shared or while the eyes or a focus
+ *  session are on, there is no end to it. */
 export function goOn() {
   if (!now.handsFree) return;
   if (now.strict) noLonger(); else expect(now.converse || now.sharing() || window.__focusHot || window.__eyesHot ? 0 : WAITS, LISTENING);
@@ -119,7 +130,7 @@ function whole(said_) {
   if (half && onlyStop(text, false)) { half = ""; return status(now.expecting ? LISTENING : IDLE); }
   const all = half ? `${half} ${text}` : text;
   half = "";
-  if (!HALF.test(text) || !(now.expecting || WAKE.test(all)) || isLateEcho(all) || all.length > 400) return heard(all);
+  if (!HALF.test(text) || !(now.expecting || calls(all)) || isLateEcho(all) || all.length > 400) return heard(all);
   half = all.replace(/[\s.,…]+$/, "");
   clearTimeout(window_);                                                  // nobody is told in the middle of a sentence that their time is up
   note(`● “${half}…” go on, sir`);
@@ -129,22 +140,22 @@ function whole(said_) {
 }
 function heard(text) {
   if (Date.now() - stoppedAt < 2500 && onlyStop(text, true)) return;      // the end of the "stop" that has been done already
-  const called = text.match(WAKE);
+  const called = calls(text);
   if (isLateEcho(text)) return;
   if (isHeld("ear")) {                                                    // somebody made it pause (interrupt.js): with these words?
     const words = onlyStop(text, true) ? "stop" : theirs(text);
     if (!words) return;                                                   // only its own voice
-    const known = isShort(words) || WAKE.test(words);
-    if ((words.split(/\s+/).filter((w) => w.length > 1).length < 2 && !known) || (now.strict && !known && !CALLS_OUT.test(words))) interrupt.falseAlarm(); else takeOver(words);
+    const known = now.strict ? words === "stop" || JUST_STOP.test(words) || !!calls(words) : isShort(words) || WAKE.test(words);
+    if (!known && (now.strict || words.split(/\s+/).filter((w) => w.length > 1).length < 2)) interrupt.falseAlarm(); else takeOver(words);
     return;
   }
   if (now.speaking) {                                                     // it didn't pause (that is switched off, or it was too quiet): only the name or "stop" will do
     if (onlyStop(text, false)) { cut(); goOn(); status(CUT_IN); return; }
-    if (isEcho(text) || !CALLS_OUT.test(text)) return;
+    if (isEcho(text) || !(now.strict ? called || JUST_STOP.test(text) : CALLS_OUT.test(text))) return;
     cut();
     status(CUT_IN);
-    const order = unnamed(text.replace(HOLD_ON, ""));
-    if (order.length > 1) ask(order);
+    const order = now.strict ? called?.[1].trim() || "" : unnamed(text.replace(HOLD_ON, ""));
+    if (order.length > 1) ask(order); else goOn();
     return;
   }
   if (window.__reflexHear?.(text, true, { awaitingCmd: now.expecting, strict: now.strict, wake: !!called })) return;         // the reflex has asked it already
@@ -167,7 +178,7 @@ function takeOver(words) {
   clearTimeout(window_);
   set({ expecting: false });
   status(CUT_IN);
-  const order = unnamed(words.replace(HOLD_ON, ""));
+  const order = now.strict ? calls(words)?.[1].trim() || "" : unnamed(words.replace(HOLD_ON, ""));
   if (order.length > 1 && !JUST_STOP.test(unnamed(words))) ask(order); else goOn();        // "stop" has been done by stopping
 }
 let stoppedAt = 0;
@@ -191,7 +202,7 @@ function open() {
   ears.onend = () => { set({ hearing: false }); listen(); };
   const mine = ears, opened = Promise.all([new Promise((ok) => { mine.onaudiostart = ok; }), interrupt.start()]);
   listen();
-  if (!quietly) {                                                         // whoever has just pressed the button is about to say something
+  if (!quietly) {                                                         // the button only opens the ear: in strict mode the first sentence needs the name like any other
     if (!now.strict) expect(WAITS, LISTENING);
     greet(mine, opened);
   }

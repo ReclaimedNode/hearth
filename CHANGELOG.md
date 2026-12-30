@@ -20,7 +20,8 @@ Listening works the way one expects, and stories are stories. Your setup keeps w
 - **You can see that it hears you.** While somebody talks, the label says HEARING YOU and the orb swells with the voice. What was taken for a question stands under the orb. When it wasn't, it says what it heard and that the name was missing,
   or that it is still busy.
 - **It only answers to its name.** Say it before each request, or say it alone and then the request. Until now a sentence after an answer needed no name, so it could take other talk for one. "Relaxed mode" brings that back, and
-  the 📡 button is still a conversation without names. "Stop" never needs the name. When something goes wrong while you are only listening, it says so aloud.
+  the 📡 button is still a conversation without names. "Stop" never needs the name.
+  Talk *about* it ("I told Hearth about it", "Hearth is slow today") is no longer a call, and people talking while it speaks don't interrupt it: "stop" and its name do. When something goes wrong while you are only listening, it says so aloud.
 - **No stutter in "Listening mode activated".** The microphone opens first, then it speaks.
 - **It waits when you stop to think.** "Tell me about… my note" is one sentence now, not half of one.
 - **Stories, poems, jokes and ideas** come without a word about notes and sources, and may be as long as you ask for. What really happened to you, your family or your home is still never made up.

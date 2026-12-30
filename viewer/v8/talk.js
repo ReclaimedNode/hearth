@@ -62,7 +62,7 @@ window.__kgStopLive = (quietly) => converse(false, quietly);
 window.__jarvis = {
   ask, post, session, status, showLine: show, voice: speak,
   say: (line) => { show(line); return speak(line); },
-  listen: goOn,                                                           // it has asked something: the answer needs no name
+  listen: goOn,                                                           // it has asked something: in the relaxed mode the answer needs no name
   hearing: () => now.handsFree, hear: openEar,
   setLastNote: (text) => { now.answer = String(text || ""); },            // what "read it out loud" reads
   attnHold: (on) => (on ? !window.__handsActive && hold("eyes") : release("eyes")),          // eyes.js: nobody is looking

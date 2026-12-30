@@ -189,7 +189,7 @@ const camera = {
       desk()?.showLine?.(`The camera could not be opened: ${e?.name || "unknown"}. ${e?.message || ""}`);
       return false;
     }
-    this.on = window.__eyesHot = true;                // __eyesHot: while somebody is looked at, nobody has to say the name first (ear.js)
+    this.on = window.__eyesHot = true;                // __eyesHot: while somebody is looked at, nobody has to say the name first, in the relaxed mode (ear.js)
     draw("watching", true);
     avatar.takeSeat();
     const ear = openEar();

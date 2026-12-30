@@ -108,12 +108,13 @@ async function look(q) {
 const guide = async (q) => job("/guide", { question: q, image: (now.sharing() && await picture()) || "" }, { doing: "● looking for it…", ms: 90000, kind: "look", from: 900 });
 
 // ---------------------------------------------------------------- jobs that end with "shall I?"
+const sayYes = () => (now.handsFree && now.strict ? "Say “Jarvis, do it” or “Jarvis, cancel”." : "Say “do it” or “cancel”.");
 async function chore(task) {
   return job("/agent", { task, session }, { doing: "● on it…", ms: LONG, kind: "chore", from: 250, on: true, sorry: "That didn't work, sir.", then: async (d) => {
     const short = d.answer.length <= READABLE;
     if (!d.needs_confirm || !d.pending_id) { show(d.answer); return speak(short ? d.answer : "It's done, sir. The details are on the screen."); }
     now.waiting = { kind: "chore", id: d.pending_id };
-    show(`${d.answer}\n\n⏳ Say “do it” or “cancel”.`);
+    show(`${d.answer}\n\n⏳ ${sayYes()}`);
     return speak(short ? `${d.answer} Shall I go ahead, sir?` : "It's ready, sir. Shall I go ahead?");
   } });
 }
@@ -226,7 +227,7 @@ export const doings = {
   ring: async () => { const d = await post("/overlay", { x_pct: 50, y_pct: 42, label: "JARVIS" }, 15000); return tell(d.error || d.answer || "There, sir."); },
 
   research: (_, q) => research(q), researchScreen: (_, q) => researchScreen(q), look: (_, q) => look(q), guide: (_, q) => guide(q), chore: (_, q) => chore(q),
-  call: (_, q) => { now.waiting = { kind: "call", task: q }; return tell("I'll make that call, sir. Say “do it” or “cancel”."); },
+  call: (_, q) => { now.waiting = { kind: "call", task: q }; return tell(`I'll make that call, sir. ${sayYes()}`); },
   goTo({ topic }) {
     const note = noteFor(topic);
     if (!note) return tell("I have no note about that, sir.");

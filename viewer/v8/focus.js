@@ -108,7 +108,7 @@ const clock = (ms) => { const s = Math.max(0, Math.floor((ms || 0) / 1000)); ret
 function take(news) {
   if (!news || typeof news !== "object") return;
   Object.assign(session, { on: !!news.on, paused: !!news.paused, on_target: news.on_target !== false, remain_ms: Number(news.remain_ms) || 0, drifts: Number(news.drifts) || 0 });
-  window.__focusHot = session.on;                     // during a session nobody has to say the assistant's name first (ear.js)
+  window.__focusHot = session.on;                     // during a session nobody has to say the assistant's name first, in the relaxed mode (ear.js)
   draw();
   if (typeof news.say === "string" && news.say) {
     const spoken = news.report ? desk()?.say?.(news.say) : say(news.say);          // the report at the end is worth reading too

@@ -30,8 +30,8 @@ async function start() {
   stream.getVideoTracks()[0].addEventListener("ended", stop);
   $("j-screen").dataset.on = "1";
   if (!now.handsFree) return tell("I can see your screen, sir. Ask me about it whenever you like.");
-  goOn();                                                                 // for as long as it is shared, no name is needed
-  return tell("I can see your screen, sir, and I'm listening. Just talk, and interrupt me if you like.");
+  goOn();                                                                 // unless it is strict, no name is needed for as long as it is shared
+  return tell(now.strict ? "I can see your screen, sir. Say \"Jarvis\" and ask me about it." : "I can see your screen, sir, and I'm listening. Just talk, and interrupt me if you like.");
 }
 function stop() {
   shared?.srcObject?.getTracks().forEach((t) => t.stop());
