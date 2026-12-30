@@ -103,12 +103,21 @@ _HOME = re.compile(r"^\s*(?:please\s+)?(?:(?:remember|note|save)\s+(?:that\s+)?)
                    r"(?-i:(?=[A-Z]))([\w .,'’-]{3,60}?)\s*[.!]*\s*$", re.I)
 
 
+_AND_MORE = re.compile(r"\s*,?\s+(?:with|since|for|now|right now|at the moment|these days|currently|because|but|where|until|while|and (?=(?:i|we|my|our|he|she|they|have|work)\b))\b.*$", re.I)
+
+
+def names_home(question):
+    return bool(_HOME.match(str(question or "")))
+
+
 def home_said(cfg, question):
     """"Home is Kansas City, Missouri": kept for this person's weather. -> what the brain may say about it, or ""."""
     m = _HOME.match(str(question or ""))
     if not m:
         return ""
-    place, now = m.group(1).strip(" ,."), home(cfg)
+    place, now = _AND_MORE.sub("", m.group(1)).strip(" ,."), home(cfg)
+    if re.search(r"\d", place):                                 # a street and a number: that goes to nobody
+        return "(His home was NOT saved: the weather only needs the town and the state, not the street. Say that in one short sentence.)"
     if place == now:
         return f"(His home is saved as {place}. Say so in one short sentence.)"
     try:
@@ -119,7 +128,7 @@ def home_said(cfg, question):
         return f"(No place called “{place}” was found, so his home was NOT saved. Say that plainly and ask for the town and the state.)"
     set_ = str((cfg.get("web") or {}).get("home_location") or "").strip()
     import tools
-    tools.save_json("home.json", {"home": place, "settings": "" if set_ == EXAMPLE_HOME else set_})
+    tools.save_json("home.json", {"home": place, "settings": "" if set_ == EXAMPLE_HOME else set_}, private=True)
     return f"(Just saved by the hub: his home is {place}. The weather uses it from now on. Confirm that in one short sentence, without the date or the time.)"
 
 
@@ -249,8 +258,9 @@ def firecrawl(k, query, n):
                                  headers={"User-Agent": AGENT, "Content-Type": "application/json", "Authorization": "Bearer " + k})
     with languard.open_cloud(req, 20, reason="cloud: web search through Firecrawl") as r:
         d = json.loads(r.read(3_000_000))
-    rows = (d.get("data") or {}).get("web") or []
-    return [{"title": x.get("title") or x["url"], "url": x["url"], "snippet": " ".join(str(x.get("description") or "").split())}
+    data = d.get("data") if isinstance(d, dict) else None
+    rows = [x for x in ((data or {}).get("web") or [] if isinstance(data, (dict, type(None))) else data) if isinstance(x, dict)]
+    return [{"title": x.get("title") or x.get("url"), "url": x.get("url"), "snippet": " ".join(str(x.get("description") or "").split())}
             for x in rows if str(x.get("url") or "").startswith(("http://", "https://"))][:n]
 
 

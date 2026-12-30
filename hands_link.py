@@ -736,7 +736,8 @@ def describe(a):
 
 
 def search_url(q):
-    s = ((STATE["cfg"].get("web") or {}).get("searxng") or "").rstrip("/")
+    s = str((STATE["cfg"].get("web") or {}).get("searxng_url") or "").rstrip("/")
+    s = "" if "//192.0.2." in s or "PUT" in s.upper() else s               # (the template's example is not one)
     return (s + "/search?q=" if s else "https://www.bing.com/search?q=") + urllib.parse.quote(q or "")
 
 

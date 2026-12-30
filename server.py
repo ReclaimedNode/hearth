@@ -255,6 +255,15 @@ def as_example(answer):
 MADE_UP_RE = re.compile(r"\b(?:tell|write|make up|invent|give|compose|read|sing|do|want|hear)\b[^.?!]{0,24}?\b(?:an?|another|one more|some|the kids an?)\s+"
                         r"(?:[\w'-]+\s+){0,4}?(?:story|stories|tale|fairy ?tale|poem|haiku|limerick|jokes?|riddles?|rhyme)\b(?!\s+(?:of|behind)\b)", re.I)
 
+# ... and these are no wish for something made up: "do I have a story meeting today", "read me a story from my notes", "tell me a true story".
+NOT_MADE_UP_RE = re.compile(r"\bdo (?:i|we)\b|\b(?:true|real|actual|news)(?:[ -]life)? (?:story|stories)\b|\b(?:from|in) (?:my|our|the) (?:\w+ )?(?:notes?|diary|journal|files?|documents?|mails?|emails?)\b|"
+                            r"\b(?:story|poem|joke) (?:meeting|deadline|session|class|contest|conference)\b", re.I)
+
+
+def is_made_up(question):
+    return bool(MADE_UP_RE.search(question or "") and not NOT_MADE_UP_RE.search(question or "") and not WEB_RE.search(question or ""))
+
+
 SYSTEM_PROMPT = PERSONA   # the only system prompt; see the PERSONA block at the top of this file
 
 STOP = set("""a an and are as at be been but by can could did do does doing for from had has have how i if in into is it
@@ -647,7 +656,7 @@ def live_for(cfg, question):
             fit = (lambda t: m.fit(t, w)) if w != "sir" or name_link.name() != name_link.DEFAULT else None
         except Exception:  # noqa: BLE001
             fit = None
-    lookup = question if web_mod is not None and web_enabled(cfg) and LOOKUP_RE.search(question or "") else ""
+    lookup = question if web_mod is not None and web_enabled(cfg) and LOOKUP_RE.search(question or "") and not is_private(cfg, question) else ""
     return Live(sink, lookup=lookup, fit=fit)
 
 
@@ -1057,6 +1066,8 @@ def _ask(cfg, person, question, facts=None):
         _remember_turn(person, question, late, [])
         return _result(cfg, person, mode, brain, where, late, [], [], 0, tag="TOOLS: child_answer")
     if kept is not None:
+        if web_mod is not None and web_mod.weblook.names_home(question):      # "remember that I live in ...": for the weather as well. It has to look the place up, and nobody waits for that
+            threading.Thread(target=lambda: _home_said(cfg, person, question), daemon=True, name="home").start()
         _remember_turn(person, question, kept["say"], [])
         return _result(cfg, person, mode, brain, where, kept["say"], [], [], 0, tag="TOOLS: memory_save", receipt=kept,
                        tools=[{"tool": "memory_save", "args": {}, "ok": kept["ok"], "needs_confirmation": False, "summary": None, "error": kept.get("error"),
@@ -1065,7 +1076,7 @@ def _ask(cfg, person, question, facts=None):
     hist = history_of(person)
     boost = tuple(hist[-1]["nodes"]) if hist else ()
     ids = retrieve(question, notes, boost)
-    t0, made_up = time.time(), bool(MADE_UP_RE.search(question)) and not WEB_RE.search(question)
+    t0, made_up = time.time(), is_made_up(question)
 
     # ---- THE WEB, part 1: things sir asked for by naming an address (decided here, not by the brain)
     web_pages, web_note = [], ""
@@ -1087,10 +1098,10 @@ def _ask(cfg, person, question, facts=None):
             if web_mod.weblook.is_weather(question):          # a forecast, whether or not there is a search
                 web_pages, web_note = weather_pages(cfg, question)
             if not web_pages and not web_note and web_mod.can_search(cfg) and (
-                    WEB_RE.search(question) or is_recent(question)
-                    or (not ids and LOOKUP_RE.search(question)
-                        and not (tools_mod and tools_mod.wanted_groups(question) - {""})
-                        and not PLAIN_RE.search(question))):
+                    not is_private(cfg, question) and (
+                        WEB_RE.search(question) or is_recent(question) or (not ids and LOOKUP_RE.search(question)
+                                                and not (tools_mod and tools_mod.wanted_groups(question) - {""})
+                                                and not PLAIN_RE.search(question)))):
                 # sir plainly wants the web, or nothing in the notes touches a real question: search straight away
                 web_pages, web_note = web_search(cfg, question)
 
@@ -1153,6 +1164,8 @@ def _ask(cfg, person, question, facts=None):
     tag = find_tag(text)
     if tag and tag[0] == "SEARCH" and not (WEB_RE.search(question) or LOOKUP_RE.search(question)):
         tag, text = None, "I'm afraid that is beyond me, sir."      # a search nobody asked for: do nothing
+    if tag and tag[0] == "SEARCH" and not SAID_SO_RE.search(question) and (_names_somebody(cfg, tag[1]) if tag[1] else is_private(cfg, question)):
+        tag, text = None, "The notes don't have that, sir, and I don't take names or matters of this house to a search engine by myself. Say “search the web for it” if I should."
     if tag and tag[0] == "SEARCH":
         # ---- THE WEB, part 2: the brain asked to look it up. The server searches and asks again with the pages.
         if web_mod is None or not web_enabled(cfg):
@@ -1161,7 +1174,7 @@ def _ask(cfg, person, question, facts=None):
             web_pages, web_note = web_search(cfg, tag[1] or question)
             return web_answer(cfg, person, question, mode, brain, where, notes, ids, hist, web_pages, web_note, t0,
                               searched=tag[1] or question)
-    if (not tag and not made_up and web_mod is not None and web_enabled(cfg) and LOOKUP_RE.search(question)
+    if (not tag and not made_up and web_mod is not None and web_enabled(cfg) and LOOKUP_RE.search(question) and not is_private(cfg, question)
             and (says_nothing(text, question) if not receipts else NOT_IN_NOTES_RE.search(text)) and web_mod.can_search(cfg)):
         # The notes don't have it and sir asked a real question: look it up and answer again with the pages.
         web_pages, web_note = web_search(cfg, question)
@@ -1323,7 +1336,7 @@ RECENT_RE = re.compile(r"\b(?:prices? (?:of|for)|how much (?:is|are) (?:a|an|the
 LONG_AGO_RE = re.compile(r"\b(?:1\d{3}|200\d|201\d)\b")
 # The clock and sums need neither notes nor the web.
 PLAIN_RE = re.compile(r"\bwhat time is it\b(?! in)|\bwhat(?:'s| is) (?:the time|today's date|the date|today)\s*(?:today|now|right now)?\W*$|\bwhat (?:day|date) (?:of the week )?(?:is|was|will) (?:it|today|tomorrow|yesterday)\b|"
-                      r"\d[\d.,]*\s*(?:%|percent|per cent|times|plus|minus|divided by|multiplied by|[x*+/\u00d7\u00f7-])\s*(?:of\s+)?\d|\bsquare root of\b", re.I)
+                      r"(?<![\d.,])\d[\d.,]{0,20}\s*(?:%|percent|per cent|times|plus|minus|divided by|multiplied by|[x*+/\u00d7\u00f7-])\s*(?:of\s+)?\d|\bsquare root of\b", re.I)
 
 
 AT_HOME_GROUPS = {"home", "google", "texts", "lists", "chores", "network", "brains", "voice", "health", "family", "missions", "workshop"}      # the tools for these know better than the web
@@ -1335,6 +1348,52 @@ def is_recent(question):
     return bool(len(q.split()) > 3 and LOOKUP_RE.search(q) and RECENT_RE.search(q) and not OWN_RE.search(q) and not PLAIN_RE.search(q) and not LONG_AGO_RE.search(q)
                 and not re.search(r"\b(?:here|at home|in the (?:house|notes)|on the network|you|your|yourself|jarvis|" + re.escape(name_link.name()) + r")\b", q, re.I)
                 and not (tools_mod and tools_mod.wanted_groups(q) & AT_HOME_GROUPS))
+
+
+# What only this household can know: "what's our alarm code", "when does my passport expire", "where did I park". The web has no answer to that, and a search engine needn't hear it.
+PRIVATE_RE = re.compile(r"\b(?:what|when|where|who|which|how (?:old|tall|much|many|long))(?:'s|'re|\s+(?:is|are|was|were|will|does|do|did|has|have))\s+(?:my|our)\b|"
+                        r"\b(?:when|where)\s+(?:do|did|am|are|were|was|will|should|have|had)\s+(?:i|we)\b|\b(?:did|have|had)\s+(?:i|we)\b", re.I)
+
+
+def _names_somebody(cfg, text):
+    """Does it name somebody of this household, or somebody it has heard about from them? Not "Quinn Hughes" because there is a Quinn at home, nor "in Georgia" because there is a Georgia."""
+    owner, text = cfg.get("owner") or {}, str(text or "").replace("\u2019", "'")
+    names = [str(n) for n in [*(cfg.get("people") or []), owner.get("name"), *(w[0] for w in owner.get("family_who") or [])] if n]
+    heard = LOADED_TOOL_MODULES.get("assist_link")
+    too = getattr(heard, "WORDS_TOO", ())
+    try:
+        names += [str(r.get("name") or "") for r in heard._lines(heard.PEOPLE, 500)] if heard else []
+    except Exception:  # noqa: BLE001 - the household's own names are enough then
+        pass
+    for name in dict.fromkeys(n.strip() for n in names):
+        first = name.split()[0] if name else ""
+        if len(first) < 2:
+            continue
+        if first != name and re.search(rf"\b{re.escape(name)}\b", text, re.I):
+            return True
+        word = first.lower() in too or first.lower() in COMMON_NAMES      # "will", "may", "grace": only written as a name, and not where every word has a capital
+        for m in re.finditer(rf"\b{re.escape(first)}\b", text, 0 if word else re.I):
+            before, after = text[:m.start()].split(), text[m.end():]
+            if word and not before or before and before[-1].lower() == "in":
+                continue
+            if m.group(0)[:1].isupper() and (re.match(r"\s+[A-Z][a-z]", after) or len(before) > 1 and re.fullmatch(r"[A-Z][a-z]+", before[-1])):
+                continue                                                  # part of somebody else's name
+            return True
+    return False
+
+
+COMMON_NAMES = set("will may mark grace hope faith joy rose lily art bill bob chase chance dawn eve frank gene grant hunter ivy jack jade june miles pat penny ray rich rob rusty sandy sky sue summer april august autumn drew pierce "
+                   "violet ruby iris olive daisy robin".split())
+
+
+# "Search the web for it". Less than WEB_RE: "the latest news on Riley" and "look up Riley's appointment" don't say where.
+SAID_SO_RE = re.compile(r"\b(?:online|on the (?:internet|web)|(?:web|internet) search|search (?:the web|the internet|online)|google(?!'?s?\s+(?:calendar|mail|drive|docs?|sheets?|tasks?|photos?|home|voice|account)))\b", re.I)
+
+
+def is_private(cfg, question):
+    """About this household's own people and things: not searched for, unless somebody says so in as many words."""
+    q = str(question or "").replace("\u2019", "'")
+    return bool((PRIVATE_RE.search(q) or _names_somebody(cfg, q)) and not SAID_SO_RE.search(q))
 
 
 def says_nothing(text, question):
@@ -1362,13 +1421,12 @@ def find_urls(text):
 
 
 def _home_said(cfg, person, question, *_):
-    """"Home is ...": kept for the weather. Before the brain is asked, and after a "remember that ...", which is answered without one."""
+    """"Home is ...": kept for the weather, before the brain is asked. (After a "remember that ...", which is answered without one, _ask does it.)"""
     return web_mod.weblook.home_said(cfg, question) if web_enabled(cfg) else ""
 
 
 if web_mod is not None and tools_mod is not None:
     tools_mod.HOOKS["context"].append(_home_said)
-    tools_mod.HOOKS["after"].append(_home_said)
 
 
 def weather_pages(cfg, question):
@@ -1948,7 +2006,7 @@ class Handler(webguard.Guard, SimpleHTTPRequestHandler):
         sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
 
     RELAY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
-                 "transfer-encoding", "upgrade", "host", "content-length", "content-security-policy"}
+                 "transfer-encoding", "upgrade", "host", "content-length", "content-security-policy", "expect"}
 
     def relay_forward(self):
         """In relay mode: everything except this copy's own page files goes to the active copy, unchanged.

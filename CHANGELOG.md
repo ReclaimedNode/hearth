@@ -37,6 +37,14 @@ Listening works the way one expects, and stories are stories. Your setup keeps w
   type it in Settings, Connections, Web search. Only when you ask, the place goes to Wikipedia (where is it?) and to MET Norway; if they can't be reached, your search does it as before.
 - **Web search without a server of your own:** a free Firecrawl key (four boxes and the steps, in Settings, Connections, Web search), or only Wikipedia. Both are off until you choose them, and your SearXNG stays first. Children's copies never use Firecrawl,
   which has no strict filter. A new hub that says "not now" to web search keeps the weather and can still read a page you name.
+- **Fixes from a code audit before the release** (self-test BK):
+  - Questions that name somebody at home, or that only your household can answer ("when is Quinn's appointment", "what's our alarm code"), are no longer sent to a search engine by themselves. Say "search the web for ..." if you want that.
+  - A request with a header that can't be read is refused and its connection closed. Since connections stay open (2.5.1), its body could have been taken for the next request. A program that asks before it sends a large body (curl does) gets
+    its go-ahead again; since 2.5.1 it got nothing.
+  - "Remember that I live in Kansas City" is for the weather as well, "... with my wife and two kids" isn't part of the place, and a street with a number isn't looked up anywhere.
+  - A grown-up's yes that couldn't be saved is no longer said to have been given: the child's question stays open.
+  - A web page that was cancelled while it was rebuilt is no longer kept as a finished one. In a family, a hub that is away for a moment no longer makes the page say that the work is lost.
+  - "Do I have a story meeting today?" is no wish for a story. The screen takeover searches with your own SearXNG. The 3D libraries also install where programs may not run from /tmp.
 - **"Hey, Hearth." and then a pause** is only the call; "hey" was taken for the whole question, and the real one was lost.
 - New self-tests **BD**, **BE**, **BF** and **BJ**.
 

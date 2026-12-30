@@ -36,7 +36,7 @@ function far(d) {
 async function look() {
   for (;;) {
     let d = null;
-    try { d = await (await fetch(`/film/film/${id}`, { cache: "no-store", signal: AbortSignal.timeout(20000) })).json(); } catch { $("line").textContent = "Waiting for Hearth…"; await later(3000); continue; }
+    try { const r = await fetch(`/film/film/${id}`, { cache: "no-store", signal: AbortSignal.timeout(20000) }); if (r.status === 502) throw 0; d = await r.json(); } catch { $("line").textContent = "Waiting for Hearth…"; await later(3000); continue; }
     if (d.error && !d.status) { $("line").textContent = d.error; return; }
     $("title").textContent = d.title || "A film"; document.title = `${d.title || "Film"} · Jarvis`;
     if (d.status === "live") {

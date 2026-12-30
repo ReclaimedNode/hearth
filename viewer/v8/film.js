@@ -10,7 +10,7 @@ let desk, saved = [], usable = false, shot = null, player = null;           // s
 const later = (ms) => new Promise((ok) => setTimeout(ok, ms)), quietly = (what, otherwise) => { try { return what(); } catch { return otherwise; } };
 const oneOf = (lines) => lines[Math.floor(Math.random() * lines.length)], say = (text) => desk.say(Array.isArray(text) ? oneOf(text) : text), text = (v, most) => String(v ?? "").slice(0, most);
 async function ask(path, body) {
-  try { return await (await fetch(`/film/${path}`, { cache: "no-store", signal: AbortSignal.timeout(20000), ...(body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) })).json(); } catch { return { error: "The Camera doesn't answer, sir.", lost: true }; }
+  try { return await fetch(`/film/${path}`, { cache: "no-store", signal: AbortSignal.timeout(20000), ...(body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) }).then((r) => { if (r.status === 502) throw new Error("away"); return r.json(); }); } catch { return { error: "The Camera doesn't answer, sir.", lost: true }; }
 }
 
 /* ---------------------------------------------------------------- what can be said */

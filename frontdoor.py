@@ -72,7 +72,7 @@ SESSION_DAYS = 90
 SCRYPT = (2 ** 14, 8, 1)                     # n, r, p: about 50 ms and 16 MB per check
 MIN_PASS = 8
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers", "transfer-encoding",
-       "upgrade", "content-length"}
+       "upgrade", "content-length", "expect"}
 TICKET_PATHS = ("/api/transfer/hello", "/api/transfer/reveal", "/api/transfer/check", "/jarvis/download")
 FAIL = {}                                    # ip or member -> [times of failed sign-ins]
 FAIL_LOCK = threading.Lock()
@@ -2371,14 +2371,19 @@ def answer_child(cfg, store, by, key, yes):
         if not m or m["role"] != "child":
             done = ANSWERED.get(str(key or ""))
             return {"error": f"{done['by']} already said {'yes' if done['yes'] else 'no'} to that." if done else "That was answered already, or it is too old.", **(done or {})}, 404
+        if yes:
+            try:
+                lim = store.limits(m["id"])
+                lim = lim if lim is not None else DEFAULT_CHILD_LIMITS
+                until = {**kid_limits.clean_until(lim.get("until")), q["feature"]: time.time() + 60 * kid_limits.minutes(q["feature"])}
+                store.set_limits(m["id"], kid_limits.kept(kid_limits.levels_of(lim), until), by["id"])
+            except Exception as e:  # noqa: BLE001 - the database is away: the child has nothing, so the question stands as it did
+                ASKS[str(key)] = q
+                print(f"[door] a yes to {m['id']} could not be kept: {type(e).__name__}", flush=True)
+                return {"error": "That could not be saved just now, so nothing has changed. Try it again in a moment."}, 503
         ANSWERED[str(key)] = {"by": by["name"], "yes": bool(yes)}
         for old in list(ANSWERED)[:-50]:
             ANSWERED.pop(old)
-        if yes:
-            lim = store.limits(m["id"])
-            lim = lim if lim is not None else DEFAULT_CHILD_LIMITS
-            until = {**kid_limits.clean_until(lim.get("until")), q["feature"]: time.time() + 60 * kid_limits.minutes(q["feature"])}
-            store.set_limits(m["id"], kid_limits.kept(kid_limits.levels_of(lim), until), by["id"])
     tell_copy(m, "/kid_answer", {"feature": q["feature"], "yes": bool(yes), "by": by["name"]})
     for a in cfg["members"]:
         if a["role"] == "adult" and a["id"] != by["id"]:

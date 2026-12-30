@@ -169,7 +169,7 @@ function heard(text) {
   if (now.expecting || order) {
     clearTimeout(window_);
     set({ expecting: false });
-    if (order) { window.__fx?.wake?.(); now.heard = quoted(order); note(`● ${now.heard}`); ask(order); } else status(IDLE);
+    if (order) { window.__fx?.wake?.(); now.heard = quoted(order); now.heardIn = order; note(`● ${now.heard}`); ask(order); } else status(IDLE);
   } else if (called) {                                                    // just the name
     window.__fx?.wake?.();
     expect(CALLED, "● yes? Go ahead, sir");

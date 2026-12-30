@@ -20,6 +20,7 @@ const text = (v, most) => String(v ?? "").slice(0, most);
 async function ask(path, body, ms = 20000) {
   try {
     const r = await fetch(`/lab/${path}`, { cache: "no-store", signal: AbortSignal.timeout(ms), ...(body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
+    if (r.status === 502) throw new Error("away");         // a family's front door says so when the hub behind it doesn't answer: that is no answer about this
     return await r.json();
   } catch { return { error: "The Lab doesn't answer, sir.", lost: true }; }
 }

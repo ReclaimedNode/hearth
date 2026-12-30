@@ -63,6 +63,9 @@ class Page:
         self.html = re.sub(r"^\s*```\w*\s*|\s*```\s*$", "", self.html)
         self.built = round(time.time() - self.began, 1)
         self.stats = {"built": self.built, "out": (r.get("usage") or {}).get("output_tokens") or 0, "cost": round(stage_brain.cost(r.get("model"), r.get("usage"), r.get("speed")), 4)}
+        if self.stop and r.get("stop") == "cancelled":                     # "Cancel": what there was of it is not kept as a page
+            self.status, self.message = "error", "Stopped, sir."
+            return
         if r.get("error") or len(self.html) < 200:                         # half a page is not kept as a whole one
             self.status, self.message = "error", ("I didn't get to the end of that page, sir: the brain broke off. Ask me again in a moment." if r.get("broke") or r.get("text") else f"That didn't work, sir: {r['error']}") if r.get("error") else "The brain didn't write a page, sir."
             return

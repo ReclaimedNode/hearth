@@ -209,10 +209,10 @@ def main():
     work = tempfile.mkdtemp(prefix="jarvis-vendor-")
     if not can_run_in(work):                    # /tmp is mounted noexec on some hardened machines: work beside Jarvis instead
         shutil.rmtree(work, ignore_errors=True)
-        work = tempfile.mkdtemp(prefix=".jarvis-vendor-", dir=ROOT)
+        work = tempfile.mkdtemp(prefix=".jarvis-vendor-", dir=HERE)
         if not can_run_in(work):
             shutil.rmtree(work, ignore_errors=True)
-            raise SystemExit(f"  ✗ programs may not run from {tempfile.gettempdir()} nor from {ROOT} (both are mounted noexec), and "
+            raise SystemExit(f"  ✗ programs may not run from {tempfile.gettempdir()} nor from {HERE} (both are mounted noexec), and "
                              "bundling the 3D libraries needs that")
     try:
         tars = os.path.join(work, "tarballs")

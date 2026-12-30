@@ -12,7 +12,8 @@ export function corner() {
   if (!box) { box = el("div", { id: "j-tray" }); document.head.append(el("style", {}, LOOK)); document.body.append(box); }
   return box;
 }
-const ask = (j, what, body) => fetch(`/${j.kind}/${j.seg}/${j.id}${what}`, { cache: "no-store", signal: AbortSignal.timeout(20000), ...(body && { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }) }).then((r) => r.json()).catch(() => null);
+/** null: nobody answers, also when a family's front door says so for the hub behind it (502). */
+const ask = (j, what, body) => fetch(`/${j.kind}/${j.seg}/${j.id}${what}`, { cache: "no-store", signal: AbortSignal.timeout(20000), ...(body && { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }) }).then((r) => { if (r.status === 502) throw new Error("away"); return r.json(); }).catch(() => null);
 export async function carry(job) {
   const key = `${job.kind}/${job.id}`;
   if (jobs.has(key)) return;

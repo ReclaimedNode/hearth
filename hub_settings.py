@@ -116,6 +116,8 @@ def try_search(c):
     except urllib.error.HTTPError as e:
         raise No("Firecrawl refused the key" if e.code in (401, 403) else f"it answered HTTP {e.code}") from None
     home = str(w.get("home_location") or "").strip()
+    if home == weblook.EXAMPLE_HOME and not said:
+        raise No("“Springfield, IL” is the example of older versions, so it doesn't count. If you do live there, write “Springfield, Illinois”")
     if home and home != weblook.EXAMPLE_HOME:
         at = weblook.where_is(home)
         if not at:

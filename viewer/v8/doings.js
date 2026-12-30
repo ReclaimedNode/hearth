@@ -59,7 +59,7 @@ async function keepNote(text, beside) {
 const sources = (list = []) => (list.length ? `\n\nSources: ${list.map((s) => s.title || s.url).join("  ·  ")}` : "");
 /** For the brain. Everything that no other part of the page took ends here. */
 async function question(q) {
-  status(now.heard ? `● ${now.heard} thinking…` : "● thinking…");
+  status(now.heard && now.heardIn === q ? `● ${now.heard} thinking…` : "● thinking…");          // not what was heard before, when something else took that
   now.heard = "";
   hide();
   const image = now.sharing() ? await picture() : null;                   // while the screen is shared, every question comes with it: "what do you think of this?"

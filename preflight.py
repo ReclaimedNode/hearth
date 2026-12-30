@@ -853,6 +853,7 @@ def check_self_tests():
              "AZ": "the code audit of 2.5: rooms without a way out, the last press of a key, half answers, what paid brains cost, names of models, servers with other habits",
              "BE": "talking to it: the page shows that it hears somebody, what it understood and why it did nothing",
              "BF": "the tour of the main buttons; the assistant's own name where the lists are kept and in the Tools panel",
+             "BK": "the code audit of 2.5.2: requests that can't be read, what is never searched for by itself, home said in passing, a yes that couldn't be saved, a hub that is away behind a family's front door",
              "BJ": "the weather from a forecast, home said aloud, and a search without a search server",
              "BD": "a \"stop\" while it is talking: twice, politely, with its own words around it, or written like one",
              "BB": "pages that load faster: connections that stay open, scripts that the browser keeps, and never an old script beside a new page",

@@ -7,7 +7,7 @@ from anyone who can reach the address would stop it. Here:
 
   * at most MAX_AT_ONCE connections are open; when they all are, the one that has kept us waiting longest makes room;
   * a request line and its headers must arrive within HEAD_WITHIN seconds, a body within a time that fits its size;
-  * a request whose length is unclear (a chunked body, two different lengths, "+5") is refused and the connection closed.
+  * a request whose length is unclear (a chunked body, two different lengths, "+5", a header that can't be read) is refused and the connection closed.
     What is left unread would otherwise be taken for the NEXT request on the connection, which behind a proxy that keeps
     connections open may be somebody else's;
   * what goes wrong before our own code is asked (a method nobody handles, a garbled request) gets a short plain answer. Python's
@@ -114,6 +114,21 @@ class Server(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
+class _HeaderLines:
+    """The request while its headers are read. Python's parser stops at the first line that is no header ("Content-Length : 5", a stray word) and keeps quiet
+    about it: every header after it, the length too, would be missing, and the body would be taken for the next request. It also takes a lone carriage return for
+    the end of a line, which no proxy does, and joins folded ones. So a line that isn't plainly "Name: value" is noticed here (audit of 2.5.2)."""
+    LINE = re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+:[^\r\n\0]*\r?\n|\r?\n")
+
+    def __init__(self, f):
+        self.f, self.odd = f, False
+
+    def readline(self, *n):
+        line = self.f.readline(*n)
+        self.odd = self.odd or not self.LINE.fullmatch(line)
+        return line
+
+
 class Guard:
     """Before BaseHTTPRequestHandler in a handler's list of base classes."""
 
@@ -146,16 +161,29 @@ class Guard:
             self.server.arrived(self.connection)
 
     def parse_request(self):
-        if not super().parse_request():
-            return False
+        self.rfile, whole = (lines := _HeaderLines(self.rfile)), self.rfile
+        try:
+            if not super().parse_request():
+                return False
+        finally:
+            self.rfile = whole
         self.server.arrived(self.connection)
         self.connection.settimeout(ANSWER_WITHIN)
+        if lines.odd:
+            self.close_connection = True
+            self.send_error(400, explain="one of the headers can't be read")
+            return False
         lengths = self.headers.get_all("Content-Length") or []
         if self.headers.get("Transfer-Encoding") is not None or len(set(lengths)) > 1 or \
                 any(not re.fullmatch(r"[0-9]{1,12}", v.strip()) for v in lengths):
             self.close_connection = True
             self.send_error(411 if not lengths else 400, explain="say how long the request is, once, as a plain number")
             return False
+        return True
+
+    def handle_expect_100(self):
+        """"May I send it?", before a large body (curl asks so). A line of its own, not an answer: none of the headers of an answer belong to it."""
+        self.wfile.write(b"HTTP/1.1 100 Continue\r\n\r\n")
         return True
 
     def body_length(self):

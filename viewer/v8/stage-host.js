@@ -51,7 +51,9 @@ class StageHost {
       const p = this.position;
       const url = this.page ? `/fable/page/${this.id}/poll?after=${p.after}&turn=${p.turn}` : `/fable/world/${this.id}/poll?after=${p.after}&sk=${p.sketch}`;
       try {
-        const news = await (await fetch(url, { cache: "no-store" })).json();
+        const r = await fetch(url, { cache: "no-store" });
+        if (r.status === 502) throw new Error("away");          // a family's front door answers for a hub that doesn't
+        const news = await r.json();
         if (this.closed || turn !== this.turn) return;
         this.answers(true);
         if (news?.error && !news.status) { this.status = "error"; this.over = true; this.event("failed", { message: "Hearth was restarted before that was finished, sir. Ask me again, and I'll begin anew." }); return; }

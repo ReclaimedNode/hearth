@@ -19,7 +19,7 @@ export const kept = {
 export const now = {
   busy: false, thinking: false,                                           // a request is being worked on; ... and it came from a person
   speaking: false,                                                        // the voice can be heard (or was paused in the middle of a line)
-  heard: "",                                                              // what the microphone took for the question that is asked next, in quotes
+  heard: "", heardIn: "",                                                 // what the microphone took for the question that is asked next, in quotes; and the whole of it
   hearing: false,                                                         // somebody is talking right now, and the microphone is taking it down
   handsFree: false, talking: false, expecting: false,                     // the ear is open; push-to-talk is on; the next sentence needs no name in front of it
   strict: kept.get("jarvis-strict") !== "0", converse: false,             // only by its name, unless somebody chose "relaxed mode" (2.5.2); a conversation without any names at all
