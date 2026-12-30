@@ -29,6 +29,11 @@ Listening works the way one expects, and stories are stories. Your setup keeps w
 - **The Tools panel uses the name you chose**, too: where the to-do and shopping lists are kept, in the setup hints and in what each tool does. "Keep my list in Friday" is understood when that is its name.
 - **"Show me around."** The page grows dark and one main button after another is lit, with a few words beside it: Next, Back, Skip. It comes by itself once for each person in each browser, so **you see it once after this update**; after that from
   Help, or when you ask for it. Buttons you don't have are left out. It waits while a window is open or somebody is typing or talking.
+- **The time, a sum or who wrote Hamlet is simply answered**, without a word about notes and without an invented source like "[sir's message]". Sources are for facts about you, your home and work, and for anything recent. Such remarks in
+  earlier answers aren't sent along any more.
+- **What changes all the time is looked up straight away**, when web search is set up: prices, who won, who is in charge, the newest version. Before, the brain was asked first, and whether the web was tried hung on how it said that it didn't know.
+  "It isn't there" is understood in more words now, but a question about your own things doesn't go to a search engine for it.
+- **"Hey, Hearth." and then a pause** is only the call; "hey" was taken for the whole question, and the real one was lost.
 - New self-tests **BD**, **BE** and **BF**.
 
 ## 2.5.1 — 2026-12-29

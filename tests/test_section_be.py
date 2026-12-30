@@ -5,6 +5,7 @@ Needs node for the first part; without it that part is skipped.
 
     python3 tests/test_section_be.py
 """
+import json
 import os
 import shutil
 import subprocess
@@ -78,6 +79,9 @@ asked.length = 0; says("Tell me about the weather."); ok("by its name only: a se
 says("Hey Jarvis, tell me a joke."); ok("by its name only: with it, it is asked", asked.join() === "tell me a joke.");
 asked.length = 0; E.goOn(); ok("by its name only: after an answer it needs the name again", !now.expecting); says("What about Sunday?"); ok("by its name only: a follow-up without it does nothing", !asked.length);
 says("Jarvis."); says("What time is it?"); ok("the name alone, and then the question", asked.join() === "What time is it?");
+for (const hey of ["Hey, Jarvis.", "Hey, Jarvis", "Hi, Jarvis!", "Hello, Jarvis.", "Okay, Jarvis.", "Hey. Jarvis."]) { D.set({ expecting: false, busy: false }); asked.length = 0; says(hey); const quiet = !asked.length && now.expecting; says("Who wrote Hamlet?"); ok("a call with a comma is the name alone: " + hey, quiet && asked.join() === "Who wrote Hamlet?"); }
+for (const [t, q] of [["What time is it, Jarvis?", "What time is it"], ["Thanks, Jarvis.", "Thanks"], ["Good morning, Jarvis.", "Good morning"], ["Yes, Jarvis.", "Yes"]]) { D.set({ expecting: false, busy: false }); asked.length = 0; says(t); ok("something said before the name is still asked: " + t, asked.join() === q); }
+D.set({ expecting: false }); now.waiting = { kind: "call" }; asked.length = 0; says("Okay, Jarvis."); ok("okay is an answer when it has asked for one", asked.join() === "Okay"); now.waiting = null; D.set({ expecting: false });
 // strict, the way it starts (desk.js): only when it is spoken to
 D.set({ strict: true, expecting: false, handsFree: true, busy: false, speaking: false, hearing: false }); globalThis.__reflexHear = null;
 const no = (t) => { D.set({ expecting: false }); M.T.spoke = 0; asked.length = 0; says(t); return !asked.length && !M.T.spoke; }, yes = (t, q) => { D.set({ expecting: false }); asked.length = 0; says(t); return asked.join("|") === q; };
@@ -142,7 +146,7 @@ if node:
     lines = [x for x in p.stdout.splitlines() if x[:5] in ("PASS ", "FAIL ")]
     for x in lines:
         check(x[5:], x.startswith("PASS"))
-    check("all of the page's part ran", p.returncode == 0 and len(lines) == 74)
+    check("all of the page's part ran", p.returncode == 0 and len(lines) == (74 + 11))
     if p.returncode:
         print(p.stderr[-800:])
     work = tempfile.mkdtemp(prefix="hearth-be-")
@@ -171,10 +175,42 @@ STORY = "A keeper on a rock polished his lens."
 for a in ("The network brain at your service, sir: " + STORY, "The network brain, present and correct, sir \u2014 and since the notes matched nothing, it is my own [no source in the notes]. " + STORY,
           "The network brain is lit and listening, sir \u2014 my own thread [no source in the notes]. " + STORY):
     check("an earlier answer goes along without its brain and without sources it didn't have: " + a[:44], ex(a) == STORY)
+for a in ("It is 8:41 PM [sir's message].", "It is 8:41 PM [no notes matched this question].", "It is 8:41 PM [notes].", "It is 8:41 PM [general knowledge]."):
+    check("a source that is none goes: " + a[14:], ex(a) == "It is 8:41 PM.")
+check("a list and a link stay", ex("- [ ] milk\n[the shop](https://x.example)") == "- [ ] milk\n[the shop](https://x.example)")
+check("an aside about the notes goes", ex("It is 8:41 PM, sir, and the notes matched nothing to contradict it.") == "It is 8:41 PM, sir." and ex("It is 8:44 PM \u2014 and no notes matched the question.") == "It is 8:44 PM.")
+check("what the notes do say stays", ex("The notes say 14 March [1], and the boiler is fine.") == "The notes say 14 March [1], and the boiler is fine.")
+_m = re.search(r"NOT_IN_NOTES_RE = (re\.compile\(.*?re\.I\))", _src, re.S)
+_not = eval(_m[1], _ns)  # noqa: S307
+for a in ("The notes are bare, sir.", "Your notes hold nothing on that.", "The notes are silent on it.", "Nothing in the notes covers it, sir."):
+    check("still the sign to look on the web: " + a, _not.search(a))
 check("real sources stay", ex("It was on 14 March [12], says the page [W1].") == "It was on 14 March [12], says the page [W1].")
 check("a tag stays", ex("[NEW_THREAD]") == "[NEW_THREAD]" and ex("[MODE: local]") == "[MODE: local]")
 check("an answer about brains isn't emptied", ex("You are on the network brain, sir.") == "You are on the network brain, sir.")
 check("nothing stays nothing", ex("") == "" and ex(None) == "")
+for a in ("391, sir \u2014 arithmetic needs no notes.", "391, sir \u2014 a matter of sums, not of notes.", "391, sir \u2014 general knowledge, untouched by any note here.", "391, sir \u2014 common knowledge, and the notes needn't be troubled."):
+    check("an aside about needing no notes goes: " + a[11:], ex(a) == "391, sir.")
+# what changes all the time is looked up straight away, whatever the brain would say; sir's own things, sums and the clock are not. From the server itself, in a program of its own
+p = subprocess.run([sys.executable, "-B", "-c", r"""
+import json, server as S
+Q = {"recent": ["How much does a PlayStation 5 cost right now?", "Who won the last Super Bowl?", "What's the price of bitcoin?", "Who is the CEO of Intel?", "What is the newest iPhone?", "Is there a new version of Home Assistant?", "How much is a gallon of gas today?",
+                "Who's the president of France?"],
+     "not": ["Who won the 1998 World Cup?", "Who won?", "What time is it?", "What is 17 times 23?", "How much is 15% of 80?", "What's the price of our house?", "How much did my last vacation cost?", "What's my latest invoice?", "What's the latest note?", "Who wrote Hamlet?",
+             "Who is Dana?", "Is there a new version of you?", "What's on my calendar today?", "Turn on the lights", "What is the newest device on the network?"]}
+SAID = ["The notes decline to answer, sir: the memos say nothing of it.", "The notes and pages are silent on football.", "The provided records do not contain information regarding the price.", "Nothing in these notes touches on it, sir.", "I can't say, sir."]
+print(json.dumps([[q for q in Q["recent"] if not S.is_recent(q)], [q for q in Q["not"] if S.is_recent(q)], [a for a in SAID if not S.says_nothing(a, "Who is it?")], [a for a in SAID if S.says_nothing(a, "What is my dentist's number?")],
+                  [a for a in ("Lima, sir.", "391, sir \u2014 arithmetic needs no notes.", "The boiler was serviced on 14 March [1].") if S.says_nothing(a, "What is it?")], [bool(S.PLAIN_RE.search(q)) for q in ("What time is it?", "What's 15 percent of 80?", "What day is it tomorrow?", "What's the date?", "What time is it in Tokyo?", "What is a mile?", "What day is the party?", "What's the date of the party?")],
+                  len(S.PERSONA.split())]))
+"""], cwd=ROOT, capture_output=True, text=True, timeout=120)
+got = json.loads(p.stdout.strip().splitlines()[-1]) if p.returncode == 0 else [[p.stderr[-500:]]] * 7
+check(f"prices, winners, who is in charge, new versions: looked up at once {got[0] or ''}", not got[0])
+check(f"sir's own things, sums, the clock, long ago, the house's own tools: not {got[1] or ''}", not got[1])
+check(f"\"it isn't there\" is understood however it is said {got[2] or ''}", not got[2])
+check(f"but a question about sir's own things doesn't go to a search engine for it {got[3] or ''}", not got[3])
+check(f"an answer isn't taken for that {got[4] or ''}", not got[4])
+check("the clock and sums need neither notes nor the web", got[5] == [True] * 4 + [False] * 4)
+check(f"the instructions stay short: {got[6]} words", isinstance(got[6], int) and got[6] <= 380)
+
 for q, back in (("Tell me a long story about a lighthouse.", False), ("Tell me another story.", True), ("Make up a poem about him", True), ("Tell me a joke.", False)):
     check(f"points back into the conversation: {q} {back}", bool(_ns["REFERS_RE"].search(q)) is back)
 

@@ -222,6 +222,8 @@ def household(engine, br):
                           ("the player of the Camera", "__film.play({ id: 'x1', title: 'x' })", "__film.stop()"), ("the shelf of saved builds", "__fable.shelf.panel(true)", "__fable.shelf.panel(false)"),
                           ("a panel", "JarvisPanels.show ? JarvisPanels.show('help') : document.querySelector('.pchip[data-panel=help]').click()", "JarvisPanels.close()"),
                           ("a half-written question", "(() => { const i = document.getElementById('j-input'); i.focus(); i.value = 'what about'; })()", "document.getElementById('j-input').value = ''")):
+        if engine != "chromium" and what not in ("the Workshop", "a half-written question"):
+            continue                                            # what is open is told by the page itself: once is enough
         ctx, pg = page()
         if on.startswith("__"):
             pg.wait_for_function("() => window." + on.split(".")[0], timeout=5000)
@@ -240,7 +242,7 @@ def household(engine, br):
     seen = tour(pg) if comes(pg) else []
     words = " ".join(s["title"] + " " + s["text"] for s in seen)
     say("a household's own name is in the words", "Hey Hearth" in words and "What Hearth is doing" in words and "Jarvis" not in words, words); ctx.close()
-    for size in ((390, 760), (844, 390), (820, 1180), (1728, 1050)):
+    for size in ((390, 760), (844, 390), (820, 1180), (1728, 1050)) if engine == "chromium" else ((390, 760), (820, 1180)):
         ctx, pg = page(size=size, touch=size[0] < 1000)
         seen = tour(pg) if comes(pg) else []
         if SHOTS and size[0] == 390:

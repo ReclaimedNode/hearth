@@ -26,7 +26,12 @@ const AT_THE_END = /^\s*(\S.*?),\s*(?:jarvis|jervis|javis|jivis)[\s.!?]*$/i;    
 function calls(text) {
   if (!now.strict) return text.match(WAKE);
   const by = text.match(SPOKEN_TO);
-  return by?.[1].trim() ? by : text.match(AT_THE_END) || by;
+  if (/[\p{L}\p{N}]/u.test(by?.[1] || "")) return by;
+  if (by) by[1] = "";                                                      // "Hi, Jarvis!": a mark is no question either
+  const last = text.match(AT_THE_END), before = last?.[1].replace(/[\s,.!]+$/, "");
+  // "Hey, Jarvis." with a comma is the name alone: "hey" is no question, and the question comes after a breath. An "okay" may be the answer it is waiting for.
+  if (last && (/^(?:hey|hi|hello)$/i.test(before) || (!now.waiting && /^(?:okay|ok)$/i.test(before)))) return Object.assign([text, ""], { index: 0 });
+  return last || by;
 }
 const IN_FRONT = /^\s*(?:(?:hey|okay|ok) )?(?:jarvis|jervis|javis|jivis)(?:\s+a\.?\s?i\.?)?[\s,.]*/i;
 const CALLS_OUT = /(?:^|\s)(?:hey )?jarvis\b|^\s*(?:stop|wait|hold on|hang on|cancel|actually|pause|one sec(?:ond)?)\b/i;
