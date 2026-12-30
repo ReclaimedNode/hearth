@@ -98,7 +98,8 @@ Models stay on the LAN; Hearth himself may use the internet (`web.py`, `config.j
 | say | what happens |
 |---|---|
 | "Summarize example.com/blog" (any address in the question) | the page is read (menus, footers, scripts dropped) and answered from, with the source linked |
-| "Search the web for …", "what's the latest …", "weather …", or a question the notes don't touch | search through **SearXNG on the LAN** (`web.searxng_url`), top 3 results read, answer cites them `[W1]` |
+| "What's the weather?", "will it rain on Friday?", "weather in Chicago this weekend" | the forecast of MET Norway (`weblook.py`, no key, no search server), for the place named or for home: "home is Kansas City, Missouri" (kept for that person), or `web.home_location` |
+| "Search the web for …", "what's the latest …", or a question the notes don't touch | search through **SearXNG on the LAN** (`web.searxng_url`); without one through Firecrawl (`web.firecrawl_key`, never for a child) or Wikipedia (`web.wikipedia`), if you chose that. Top 3 results read, answer cites them `[W1]` |
 | anything else the notes don't cover | the brain may answer `[SEARCH: words]`; the server searches and asks again with the pages |
 | "Remember this page" / "remember https://…" | the page is saved as a note in `notes/remembered/`, source at the top |
 | "Import example.org", "learn from example.com" | the whole site is crawled in the background (same site only, `robots.txt` respected, sitemap used, up to `import_max_pages`), one note per page in `notes/sites/<site>/` linked like the site; re-run to refresh (pages gone from the site are removed); the page tells you when it is done |

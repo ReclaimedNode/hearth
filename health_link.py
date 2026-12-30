@@ -137,6 +137,12 @@ def house(cfg):
 
 def search(cfg):
     u = str((cfg.get("web") or {}).get("searxng_url") or "").strip().rstrip("/")
+    if not u:
+        import weblook
+        if (cfg.get("web") or {}).get("enabled", True) is not False and weblook.ready(cfg):
+            if weblook.key(cfg) and weblook.REST["until"] > time.time():
+                return _row("search", "Web search", "warn", weblook.REST["why"] + ": only Wikipedia for now")
+            return _row("search", "Web search", "ok", "Firecrawl" if weblook.key(cfg) else "Wikipedia only")
     if not u or "//192.0.2." in u or "SEARXNG" in u.upper().split("//")[-1].split("/")[0] and "PUT" in u.upper():
         return _row("search", "Web search", "off", "not set up")
     st, why = _answers(u + "/")

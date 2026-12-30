@@ -186,7 +186,7 @@ ITEMS = [
      "how": "platform.openai.com -> API keys; also needs network.models_lan_only: false (it is a cloud model)"},
     {"id": "team", "group": "Making", "tool": "the Team's web research (\"put the team on ...\")", "kind": "setting", "optional": True,
      "ready": lambda c, l: bool(_live(l, "team", "web_search")),
-     "how": "your SearXNG address in config.json web.searxng_url (without it the team reports that nothing could be verified)"},
+     "how": "Settings, Connections, Web search: your SearXNG, or a free Firecrawl key (without it the team reports that nothing could be verified)"},
     {"id": "studio", "group": "Making", "tool": "the Studio: videos from one sentence (\"make me a 20 second ad\")", "kind": "install", "optional": True,
      "ready": lambda c, l: bool(_live(l, "video", "ready")),
      "how": "sudo ./deploy/install.sh --with-studio (HyperFrames + GSAP, pinned; ffmpeg); needs Node 22+ and Chrome (--with-builders, --with-chromium)"},

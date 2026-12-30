@@ -238,6 +238,9 @@ the Team research a topic. Pages are read by the hub; your brains stay on your n
 **Where to get it.** SearXNG: docs.searxng.org (Docker image `searxng/searxng`). Set `web.searxng_url` in
 `config.json`, or answer the question during `install.sh --model`.
 
+**Without a server.** Settings, Connections, Web search also takes a free key from Firecrawl (firecrawl.dev; for adults, and what is searched for goes to them), or a tick for Wikipedia only.
+The weather needs neither: it is MET Norway's forecast.
+
 ## 8. Away from home (optional)
 
 Tailscale or a Cloudflare Tunnel from piece 4 already gives a way in from outside. With a tunnel, add Cloudflare

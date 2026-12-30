@@ -331,7 +331,7 @@ def the_rest(cfg, yes_to_all, quiet):
 
 
 def web_search(cfg, asking, off):
-    """The address of somebody's own SearXNG, tried before it is kept. None given: web search is switched off (off), so nothing goes to the example address."""
+    """The address of somebody's own SearXNG, tried before it is kept. None given (off): the example address is taken out, so nothing goes there."""
     said = []
     url = ""
     while asking:
@@ -351,8 +351,8 @@ def web_search(cfg, asking, off):
         cfg.setdefault("web", {}).update(enabled=True, searxng_url=url)
         said.append(f"web search: your SearXNG at {url}")
     elif off:
-        cfg.setdefault("web", {})["enabled"] = False
-        said.append("web search: off for now (later: sudo ./deploy/install.sh --with-search, or Connections on the Settings page)")
+        cfg.setdefault("web", {})["searxng_url"] = ""             # 2.5.2: only the search is off; the forecast and a page somebody names need none
+        said.append("web search: off for now; the weather works without it (later: sudo ./deploy/install.sh --with-search, or Settings, Connections, Web search)")
     return said
 
 

@@ -676,8 +676,11 @@ def check_web(cfg):
     except Exception as e:  # noqa: BLE001
         record("fail", "Jarvis can read a page on the internet", f"{e} (does this VM have internet access?)")
     sx = web_mod.searxng_url(cfg)
+    if not sx and web_mod.can_search(cfg):
+        record("pass", "web search", "without a SearXNG: " + ("Firecrawl" if web_mod.weblook.key(cfg) else "Wikipedia"))
+        return True
     if not sx or example(sx):
-        record("warn", "SearXNG answers searches", "web.searxng_url is not set in config.json: search is off")
+        record("warn", "SearXNG answers searches", "web.searxng_url is not set in config.json: search is off (Settings, Connections, Web search also offers Wikipedia and a free Firecrawl key)")
         return False
     t0 = time.time()
     try:
@@ -850,6 +853,7 @@ def check_self_tests():
              "AZ": "the code audit of 2.5: rooms without a way out, the last press of a key, half answers, what paid brains cost, names of models, servers with other habits",
              "BE": "talking to it: the page shows that it hears somebody, what it understood and why it did nothing",
              "BF": "the tour of the main buttons; the assistant's own name where the lists are kept and in the Tools panel",
+             "BJ": "the weather from a forecast, home said aloud, and a search without a search server",
              "BD": "a \"stop\" while it is talking: twice, politely, with its own words around it, or written like one",
              "BB": "pages that load faster: connections that stay open, scripts that the browser keeps, and never an old script beside a new page",
              "BA": "pages that follow slow work to its end, also after a reload; builds whose line breaks; what a paid service still had; outages on the health page; papers for every household",

@@ -23,6 +23,9 @@ Some of the server's files began as his too: the control of a computer, app conn
 hand tracker's worker. **Modified:** it is made from the modified `vision_bundle.mjs` above (logging disabled), with the
 module's export list replaced by `self.MPVision = { FilesetResolver, HandLandmarker }`.
 
+The weather is looked up at [MET Norway](https://api.met.no) when somebody asks for it: their data, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), put into words and
+other units by the hub. Where a place is comes from Wikipedia. Neither is part of this repository.
+
 Optional tools the installer can fetch on request (Asterisk, Chromium, faster-whisper, Node packages for missions and
 teardowns; for the Studio: [HyperFrames](https://github.com/heygen-com/hyperframes) 0.9.107, Apache-2.0, and
 [GSAP](https://gsap.com) 3.15.0, under GSAP's own standard license) keep their own licenses and are not part of this

@@ -22,7 +22,7 @@ Hearth in about half an hour.
 
 **A second brain for your notes**
 - Your markdown notes as a 3D galaxy you can fly through, with an assistant beside it that answers from them, and
-  from the web through your own SearXNG if you allow it.
+  from the web through your own SearXNG (or a free Firecrawl key, or Wikipedia) if you allow it.
 - "Remember that ..." files new notes, promises become open loops, and people are remembered.
 - Voice in and out with your own speech servers, or the browser's voice when you have none.
 

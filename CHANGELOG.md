@@ -33,8 +33,12 @@ Listening works the way one expects, and stories are stories. Your setup keeps w
   earlier answers aren't sent along any more.
 - **What changes all the time is looked up straight away**, when web search is set up: prices, who won, who is in charge, the newest version. Before, the brain was asked first, and whether the web was tried hung on how it said that it didn't know.
   "It isn't there" is understood in more words now, but a question about your own things doesn't go to a search engine for it.
+- **A real weather forecast**, from MET Norway, with or without a search server: now, today and tomorrow, or the days you ask for. Until now it was read together from whatever pages a search found. Say "home is Kansas City, Missouri" once, or
+  type it in Settings, Connections, Web search. Only when you ask, the place goes to Wikipedia (where is it?) and to MET Norway; if they can't be reached, your search does it as before.
+- **Web search without a server of your own:** a free Firecrawl key (four boxes and the steps, in Settings, Connections, Web search), or only Wikipedia. Both are off until you choose them, and your SearXNG stays first. Children's copies never use Firecrawl,
+  which has no strict filter. A new hub that says "not now" to web search keeps the weather and can still read a page you name.
 - **"Hey, Hearth." and then a pause** is only the call; "hey" was taken for the whole question, and the real one was lost.
-- New self-tests **BD**, **BE** and **BF**.
+- New self-tests **BD**, **BE**, **BF** and **BJ**.
 
 ## 2.5.1 — 2026-12-29
 

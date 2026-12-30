@@ -60,7 +60,7 @@ def _put(cfg, path, v):
 
 def real(v):
     """Something a person set: not empty, and not the template's example."""
-    return v not in (None, "", [], {}) and not any(t in str(v) for t in TEMPLATE)
+    return v not in (None, "", [], {}, "Springfield, IL") and not any(t in str(v) for t in TEMPLATE)
 
 
 # ---------------------------------------------------------------------------------------------- trying what was typed
@@ -101,10 +101,35 @@ def try_ha(c):
 
 
 def try_search(c):
-    d = _get(c["web"]["searxng_url"].rstrip("/") + "/search?q=test&format=json", {})
-    if not isinstance((d or {}).get("results"), list):
-        raise ValueError
-    return "SearXNG answered a search"
+    import weblook
+    w, said = c.get("web") or {}, []
+    if real(w.get("searxng_url")):
+        try:
+            d = _get(w["searxng_url"].rstrip("/") + "/search?q=test&format=json", {})
+        except Exception as e:  # noqa: BLE001 - said with its own name
+            raise No(_why(e, "SearXNG")) from None
+        if not isinstance((d or {}).get("results"), list):
+            raise No("something answers at that address, but it is not SearXNG")
+        said.append("SearXNG answered a search")
+    try:
+        said += weblook.try_it(c)
+    except urllib.error.HTTPError as e:
+        raise No("Firecrawl refused the key" if e.code in (401, 403) else f"it answered HTTP {e.code}") from None
+    home = str(w.get("home_location") or "").strip()
+    if home and home != weblook.EXAMPLE_HOME:
+        at = weblook.where_is(home)
+        if not at:
+            raise No(f"no place called “{home}” was found")
+        said.append(f"home is {at[0]}")
+    if not said:
+        raise No("fill in one of them")
+    return "; ".join(said)
+
+
+def _searches(cfg):
+    import weblook
+    w = cfg.get("web") or {}
+    return real(w.get("searxng_url")) or weblook.ready(cfg)
 
 
 def try_seerr(c):
@@ -202,9 +227,15 @@ def ITEMS(people=(), single=False):
         {"id": "seerr", "group": "The house", "label": "Seerr", "does": 'film and series requests: "add the new season of ..."', "test": try_seerr, "names": "Seerr",
          "how": "In Seerr: Settings, General, API Key.",
          "fields": [F("url", ("seerr", "url"), "Address", "http://192.168.1.20:5055", kind="lan"), F("key", ("seerr", "api_key"), "API key", secret=True)]},
-        {"id": "search", "group": "The web", "label": "Web search", "does": "answers from the internet, through your own SearXNG", "test": try_search, "names": "SearXNG",
-         "how": "SearXNG needs json under search.formats in its settings.yml. No SearXNG yet? At the server: sudo ./deploy/install.sh --with-search",
-         "fields": [F("url", ("web", "searxng_url"), "Address", "http://192.168.1.20:8888", kind="lan")], "switch": ("web", "enabled")},
+        {"id": "search", "group": "The web", "label": "Web search", "does": "answers from the internet, and the weather at home", "test": try_search, "names": "The web search",
+         "how": "One of the three is enough. The most private is a SearXNG of your own (at the server: sudo ./deploy/install.sh --with-search; it needs json under search.formats in its settings.yml). "
+                "Without a server: a free Firecrawl key, for adults only (their terms, and it has no strict filter: children get Wikipedia). What is searched for then goes to Firecrawl. The weather needs none of them.",
+         "steps": ["For Firecrawl: open the link below and make a free account, or sign in.", "On their API Keys page, copy the key. It starts with fc-.", "Paste it into the key box here, then Try and save. It is tried with one search."],
+         "link": ["Open firecrawl.dev for a free key", "https://www.firecrawl.dev/app/api-keys"], "is_set": _searches,
+         "fields": [F("home", ("web", "home_location"), "Home, for the weather", "Springfield, Illinois", optional=True),
+                    F("key", ("web", "firecrawl_key"), "Firecrawl key", "fc-...", secret=True, optional=True),        # before the address: a new address of the SearXNG has nothing to do with it
+                    F("url", ("web", "searxng_url"), "Address of your own SearXNG", "http://192.168.1.20:8888", kind="lan", optional=True),
+                    F("wiki", ("web", "wikipedia"), "Without either: look things up in Wikipedia (no news, no prices)", kind="tick", optional=True)], "switch": ("web", "enabled")},
         {"id": "google", "group": "The web", "label": "Google", "does": "Gmail, Calendar, Drive, Docs, Sheets", "test": try_google, "names": "Google",
          "how": "console.cloud.google.com: APIs & Services, Credentials, OAuth client ID (Web). Step by step in deploy/TOOLS-SETUP.md.",
          "fields": [F("client_id", ("google", "client_id"), "Client ID", "....apps.googleusercontent.com"), F("client_secret", ("google", "client_secret"), "Client secret", secret=True)]},
@@ -259,6 +290,8 @@ def item(iid, people=(), single=False):
 def is_set(cfg, it):
     if it.get("switch") and _where(cfg, it["switch"]) is False:
         return False
+    if it.get("is_set"):
+        return bool(it["is_set"](cfg))
     must = [f for f in it["fields"] if not f["optional"]]
     vals = [real(_where(cfg, f["path"])) for f in (must or it["fields"])]
     return any(vals) if it.get("any") else all(vals)
@@ -282,7 +315,7 @@ def view(cfg, people=(), single=False):
                 row["value"] = bool(v) if f["kind"] == "tick" else "" if isinstance(v, dict) else str(v) if real(v) else ""
             fs.append(row)
         out.append({"id": it["id"], "group": it["group"], "label": it["label"], "does": it["does"], "how": it["how"], "on": is_set(cfg, it),
-                    "tries": bool(it["test"]), "fields": fs})
+                    "tries": bool(it["test"]), "fields": fs, "steps": it.get("steps") or [], "link": it.get("link")})
     return out
 
 

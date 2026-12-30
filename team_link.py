@@ -121,8 +121,10 @@ def can_search(cfg=None):
     w = _web()
     try:
         c = cfg or CTX["cfg"] or {}
-        url = w and (c.get("web") or {}).get("enabled", True) is not False and w.searxng_url(c)
-        return bool(url) and "//192.0.2." not in str(url)        # (the template's example server is not one)
+        if not w or (c.get("web") or {}).get("enabled", True) is False:
+            return False
+        url = w.searxng_url(c)
+        return "//192.0.2." not in url if url else w.can_search(c)        # (the template's example server is not one)
     except Exception:  # noqa: BLE001
         return False
 

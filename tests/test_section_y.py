@@ -198,7 +198,7 @@ prof = c["profiles"]["network"]
 check("--tidy switches the template's speech server off (the browser's own voice is used) and keeps the rest of the block",
       prof["voice"]["url"] == "" and prof["hearing"]["url"] == "" and prof["voice"]["voice_id"] == "bm_george" and "speech: off" in out, out)
 check("--tidy switches web search off rather than leave it aimed at the template's address",
-      c["web"]["enabled"] is False and c["web"]["searxng_url"] == load(TEMPLATE)["web"]["searxng_url"] and "web search: off" in out, out)
+      c["web"]["enabled"] is True and c["web"]["searxng_url"] == "" and "web search: off" in out, out)
 cj = fresh()
 c = load(cj)
 c["profiles"]["network"]["voice"]["url"] = "http://192.168.1.77:8881"       # their own speech server
@@ -380,7 +380,7 @@ _c = json.loads(json.dumps(_t)); _said = _sm.the_rest(_c, True, True)
 check("when the installer's own question about web search is still to come, this one leaves it alone", _c == _t and not _said, (_c, _said))
 sys.argv = _argv
 _c = json.loads(json.dumps(_t)); _said = _sm.web_search(_c, False, True)
-check("not now: web search is off, and the lines say how to add it later", _c["web"]["enabled"] is False and "--with-search" in _said[0], _said)
+check("not now: web search is off, and the lines say how to add it later", _c["web"]["searxng_url"] == "" and "--with-search" in _said[0], _said)
 _ask, _ans = _sm.ask, _sm.search_answers
 _sm.ask, _sm.search_answers = (lambda q, secret=False: "10.0.0.5:8888"), (lambda url: True)
 _c = {"web": {"enabled": False}}; _sm.web_search(_c, True, True)

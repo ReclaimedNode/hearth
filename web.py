@@ -28,6 +28,7 @@ from html.parser import HTMLParser
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 import languard  # noqa: E402
+import weblook  # noqa: E402  the weather, and a search without a search server
 
 SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "aside", "form", "iframe", "template",
         "button", "select", "canvas", "figure"}
@@ -180,10 +181,17 @@ def searxng_url(cfg):
     return "" if (not u or "SEARXNG" in u.upper()) else u.rstrip("/")
 
 
+def can_search(cfg):
+    """Is there anything to search with: a SearXNG of their own, a Firecrawl key, or Wikipedia?"""
+    return bool(searxng_url(cfg)) or weblook.ready(cfg)
+
+
 def search(cfg, query, n=None):
     base = searxng_url(cfg)
     if not base:
-        raise RuntimeError("search is not set up: put your SearXNG address in config.json web.searxng_url")
+        if weblook.ready(cfg):
+            return [dict(x, title=tidy_title(x["title"])) for x in weblook.search(cfg, query, int(n or (cfg.get("web") or {}).get("max_results", 3)))]
+        raise RuntimeError("search is not set up: Settings, Connections, Web search (or your SearXNG address in config.json web.searxng_url)")
     n = int(n or (cfg.get("web") or {}).get("max_results", 3))
     params = {"q": query, "format": "json"}                          # exactly what a plain curl test sends
     safe = (cfg.get("web") or {}).get("safesearch")

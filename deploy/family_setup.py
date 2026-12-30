@@ -728,6 +728,8 @@ def member_config(hub_cfg, m, port, secret, fam_db, db_block, front_port):
         g.pop("leads_sheet", None)
     if m["role"] == "child":
         c.setdefault("web", {})["safesearch"] = 2
+        if c["web"].pop("firecrawl_key", None):                # 2.5.2: that search has no strict filter, and the key is the grown-ups'. Wikipedia instead
+            c["web"]["wikipedia"] = True
     hf = os.path.join(HUB, ".jarvis-tools", "hyperframes")       # the Studio: one HyperFrames install on the hub, read by everyone
     if os.path.isdir(hf) and not (c.get("video") or {}).get("home"):
         c.setdefault("video", {})["home"] = hf

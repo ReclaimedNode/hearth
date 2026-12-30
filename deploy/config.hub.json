@@ -109,7 +109,9 @@
     "page_chars": 1800,
     "import_max_pages": 150,
     "test_url": "https://example.com/",
-    "home_location": "Springfield, IL"
+    "home_location": "",
+    "firecrawl_key": "",
+    "wikipedia": false
   },
   "vision": {
     "brains": [

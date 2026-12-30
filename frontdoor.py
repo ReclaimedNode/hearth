@@ -1159,6 +1159,8 @@ async function backup(state){const doing='Switching the nightly backup '+state+'
  let end=null;for(let i=0;i<60&&!end;i++){await sleep(1000);try{const c=await api('/frontdoor/api/change');if(c.last&&c.last.id===r.id&&c.last.result)end=c.last;}catch(e){}}
  await connections();const m=$('snote');if(end&&end.result==='done'){m.className='ok';m.textContent='Done.';}else{m.style.color='#fca5a5';m.textContent=end?'That was not done: '+(end.error||'the server stopped with an error')+'.':'The server has not said it is finished. Look again in a minute.';}}
 function form(it,was){const f=h('div',{'data-form':it.id,style:'padding:10px 0 14px'}),ins={};f.appendChild(h('p',{text:it.how,style:'margin:0 0 6px;font-size:13px'}));
+ if(it.steps&&it.steps.length)f.appendChild(h('ol',{style:'margin:0 0 8px;padding-left:20px;font-size:13px;line-height:1.5'},...it.steps.map(s=>h('li',{text:s}))));
+ if(it.link)f.appendChild(h('p',{style:'margin:0 0 8px;font-size:13px'},h('a',{href:it.link[1],target:'_blank',rel:'noopener noreferrer',text:it.link[0]})));
  for(const x of it.fields){let e;const v=was&&was.values[x.key]!==undefined?was.values[x.key]:x.value;
   if(x.kind==='tick'){e=h('input',{type:'checkbox'});e.checked=!!v;f.appendChild(h('label',{class:'chk'},e,x.label));}
   else if(x.kind==='choice'){e=h('select',{style:SEL,'aria-label':it.label+': '+x.label});for(const [o,t] of x.options)e.appendChild(h('option',{value:o,text:t}));e.value=v||x.options[0][0];f.appendChild(h('label',{text:x.label,style:'margin-top:8px'}));f.appendChild(e);}

@@ -544,7 +544,7 @@ if [ "$SYSTEMD" = 1 ] && [ "$WITH_SEARCH" = 0 ]; then
       echo "With web search, $WHO can look things up and shows where it found them. It uses SearXNG, a free search server."
       echo "  1) Set one up here, for this machine only (it runs in Docker; about 250 MB, once)."
       echo "  2) I already run SearXNG: I'll type its address."
-      echo "  3) Not now. Later: sudo ./deploy/install.sh --with-search"
+      echo "  3) Not now. The weather works without it. Later: sudo ./deploy/install.sh --with-search, or a free Firecrawl key in Settings, Connections"
       install -d -m 0755 "$LOCAL"; echo search >> "$LOCAL/asked"
       ans=""; read -r -p "Choose 1, 2 or 3 [3]: " ans || ans=""
       case "$ans" in 1) WITH_SEARCH=1 ;; 2) setup_py setup_model.py --search ask || true ;; *) setup_py setup_model.py --search off || true ;; esac
