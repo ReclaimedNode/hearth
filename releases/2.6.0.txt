@@ -1,0 +1,4 @@
+hearth-release 1
+repo hearth
+version 2.6.0
+commit 0bf8c4f7e51954781745eae7a780578f4e547910
