@@ -18,6 +18,7 @@ import urllib.request
 
 import call_report
 import call_scripts
+import hub_home
 import languard
 import phone_words
 import tools
@@ -194,7 +195,7 @@ def take_down_hotline():
 def keep_settings(change):
     """change("telephony" of config.json), written as every setup script writes it: a backup first, and the file's own mode. -> None, or why not"""
     import setup_keys
-    path = os.environ.get("JARVIS_CONFIG") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+    path = os.environ.get("JARVIS_CONFIG") or hub_home.kept("config.json")
     try:
         with open(path, encoding="utf-8") as f:
             saved = json.load(f)

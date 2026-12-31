@@ -56,7 +56,7 @@ import hub_names  # noqa: E402
 import demo_mode  # noqa: E402
 import pgwire  # noqa: E402
 
-DOOR_FILES = ("frontdoor.py", "languard.py", "pgwire.py", "famdb.py", "access_link.py", "brainshelf.py", "brainstream.py", "money.py", "standby.py", "kid_limits.py", "qrcode_svg.py", "webguard.py", "name_link.py", "hub_names.py", "demo_mode.py")   # everything the front door imports
+DOOR_FILES = ("frontdoor.py", "languard.py", "hub_home.py", "pgwire.py", "famdb.py", "access_link.py", "brainshelf.py", "brainstream.py", "money.py", "standby.py", "kid_limits.py", "qrcode_svg.py", "webguard.py", "name_link.py", "hub_names.py", "demo_mode.py")   # everything the front door imports
 HUB = "/opt/knowledge-galaxy"
 BASE = hub_names.BASE                         # "hearth", or "jarvis" on a hub installed before 2.3.0
 FAMILY_DIR = hub_names.FAMILY_DIR
@@ -572,7 +572,8 @@ for name in sorted(os.listdir(src)):
         if os.path.islink(b):
             os.unlink(b)
         shutil.copy2(a, b)
-for old in open(os.path.join(src, "deploy", "retired.txt"), encoding="utf-8").read().splitlines():      # what earlier versions had
+lists = [os.path.join(src, "deploy", n) for n in ("retired.txt", "mac-only.txt")]      # what earlier versions had, and what only the hub inside Hearth for Mac uses
+for old in [x for n in lists if os.path.isfile(n) for x in open(n, encoding="utf-8").read().splitlines()]:
     if old and not old.startswith(("#", "/")) and ".." not in old and os.path.lexists(os.path.join(dst, old)):
         os.unlink(os.path.join(dst, old))
 """
@@ -1244,7 +1245,7 @@ def main():
     os.makedirs(FAMILY_DIR, exist_ok=True)
     os.chmod(FAMILY_DIR, 0o755)
     logins = load_json(secrets_file, {}) or {}
-    fam_db, door_db = None, None
+    door_db = None
     hdb = hub_cfg.get("database") or {}            # the shipped config's "PUT-..." placeholders are not a database
     have_db = bool(hdb.get("url") and hdb.get("password")) and "PUT-" not in str(hdb.get("password"))
     acc_file = os.path.join(FAMILY_DIR, "accounts.json")

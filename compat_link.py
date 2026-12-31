@@ -35,6 +35,7 @@ import urllib.parse
 import bay_adapter
 import faces_link
 import focus_link
+import hub_home
 import name_link
 import tools
 
@@ -86,7 +87,7 @@ _GRAPH = {"mtime": None, "js": ""}
 
 
 def graph_js():
-    src = os.path.join(VIEWER, "graph-data.js")
+    src = hub_home.graph()
     try:
         mt = os.path.getmtime(src)
     except OSError:
@@ -295,7 +296,9 @@ def facts_for(cfg_, person, what="/briefing"):
         part("Reminders", reminders)
         part("To-do list", todo)
         part("Waiting on him or on others", loops)
-        part("Calendar today", lambda: "not connected" if not on else "could not be read" if not pack or pack.get("events_err") else
+        mac = sys.modules.get("app_mac")             # only inside Hearth for Mac: its own calendar
+        own = mac.brief() if mac else None
+        part("Calendar today", lambda: own if own is not None and not on else "not connected" if not on else "could not be read" if not pack or pack.get("events_err") else
              "; ".join(f"{e.get('title')} at {e.get('when')}" + (f" ({e['location']})" if e.get("location") else "") for e in pack["events"][:8]) or "clear")
     part("Unread mail", lambda: "not connected" if not on else "could not be read" if not pack or pack.get("unread_err") else
          "; ".join(f"{m.get('from')}: {m.get('subject')}" for m in pack["unread"][:6]) or "none")

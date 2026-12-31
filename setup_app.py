@@ -50,12 +50,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import apns  # noqa: E402
 import fcm  # noqa: E402
+import hub_home  # noqa: E402
 import pushrelay  # noqa: E402
 import hub_names  # noqa: E402
 import name_link  # noqa: E402
 from setup_keys import save  # noqa: E402  the one safe way to write config.json
 
-CONFIG = os.environ.get("JARVIS_CONFIG") or os.path.join(HERE, "config.json")
+CONFIG = os.environ.get("JARVIS_CONFIG") or hub_home.kept("config.json")
 FAMILY_JSON = os.environ.get("JARVIS_FAMILY") or hub_names.FAMILY_JSON
 
 
@@ -529,5 +530,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    name_link.terminal(os.environ.get("JARVIS_CONFIG") or os.path.join(HERE, "config.json"))      # its lines use the household's name for its assistant
+    name_link.terminal(os.environ.get("JARVIS_CONFIG") or hub_home.kept("config.json"))      # its lines use the household's name for its assistant
     sys.exit(main())

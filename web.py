@@ -27,8 +27,10 @@ from html.parser import HTMLParser
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
+import hub_home  # noqa: E402
 import languard  # noqa: E402
 import weblook  # noqa: E402  the weather, and a search without a search server
+import wordcut  # noqa: E402
 
 SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "aside", "form", "iframe", "template",
         "button", "select", "canvas", "figure"}
@@ -243,7 +245,7 @@ def search_and_read(cfg, query, n=None, chars=None):
 # ---------------------------------------------------------------- notes from pages
 def slug(s, n=70):
     s = re.sub(r"[\\/:*?\"<>|#\[\]{}]", " ", s or "")
-    s = " ".join(s.split())[:n].strip(" .")
+    s = wordcut.title(" ".join(s.split())[:n]).strip(" .")
     return s or "Page"
 
 
@@ -380,7 +382,7 @@ def start_import(cfg, notes_root, url, rebuild, allow_lan=False, max_pages=None)
 
 if __name__ == "__main__":
     import pprint
-    cfg = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8")) if os.path.exists(os.path.join(ROOT, "config.json")) else {}
+    cfg = json.load(open(hub_home.kept("config.json"), encoding="utf-8")) if os.path.exists(hub_home.kept("config.json")) else {}
     cmd, arg = (sys.argv[1:2] or ["read"])[0], " ".join(sys.argv[2:])
     if cmd == "read":
         p = read_page(arg, allow_lan=True)
@@ -389,5 +391,5 @@ if __name__ == "__main__":
         pprint.pprint(search(cfg, arg))
     elif cmd == "import":
         parts = arg.split()
-        notes = os.path.join(ROOT, cfg.get("notes_dir", "notes"))
+        notes = hub_home.kept(cfg.get("notes_dir", "notes"))
         pprint.pprint(import_site(cfg, notes, parts[0], int(parts[1]) if len(parts) > 1 else None, allow_lan=True))

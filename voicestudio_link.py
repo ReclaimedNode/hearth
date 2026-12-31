@@ -25,6 +25,7 @@ import urllib.error
 import urllib.request
 import uuid
 
+import hub_home
 import languard
 import tools
 
@@ -180,7 +181,7 @@ class StudioFirst:
             import voice
             spec = {"kind": "voicestudio", "url": url(), "engine": engine(), "model_id": model_id(),
                     "profile": vcfg().get("profile", "Jarvis"), "language": vcfg().get("language", "en")}
-            self.studio = voice.VoiceBay(spec, tools.ROOT, f"studio-{mode}")      # its own cache: voice-cache/studio-<mode>/
+            self.studio = voice.VoiceBay(spec, hub_home.HOME, f"studio-{mode}")      # its own cache: voice-cache/studio-<mode>/
             self.studio.in_use = lambda: bool(active())
             self.studio.start()
         except Exception as e:  # noqa: BLE001

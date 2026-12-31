@@ -37,6 +37,7 @@ import os
 import re
 import threading
 
+import hub_home
 import name_link
 import tools
 
@@ -102,10 +103,10 @@ _SIR = r"(?<![\w@/.\-])sir(?![\w@/\-]|\.\w)"               # the word, never par
 _ANY = re.compile(_SIR, re.I)
 _TITLE = re.compile(r"(?<![\w@/.\-])Sir(?=\s+[A-Z][a-z])")       # "Sir Isaac Newton": a title, not Jarvis speaking to anyone
 _POSS = re.compile(_SIR + r"'s\b", re.I)
-_TAIL = re.compile(r"[ \t]*,[ \t]*" + _SIR + r"(?=[ \t]*(?:[.!?:;,)\"”…—–-]|$))", re.I | re.M)
-_MID = re.compile(r"[ \t]*,[ \t]*" + _SIR + r"[ \t]+(?=\S)", re.I)
+_TAIL = re.compile(r"(?<![ \t])[ \t]*,[ \t]*" + _SIR + r"(?=[ \t]*(?:[.!?:;,)\"”…—–-]|$))", re.I | re.M)
+_MID = re.compile(r"(?<![ \t])[ \t]*,[ \t]*" + _SIR + r"[ \t]+(?=\S)", re.I)
 _HEAD = re.compile(r"(^|[.!?]\s+)" + _SIR + r"[ \t]*[,:][ \t]*(\S)", re.I | re.M)
-_LEFT = re.compile(r"[ \t]*" + _SIR, re.I)
+_LEFT = re.compile(r"(?<![ \t])[ \t]*" + _SIR, re.I)
 
 
 def fit(text, w=None, cfg=None):
@@ -225,7 +226,7 @@ tools.HOOKS["system"].append(lambda cfg, person, question: name_link.system_note
 
 # ---------------------------------------------------------------- changing it
 def _local_file():
-    return os.path.join(ROOT, "data", "address.json")
+    return hub_home.kept("data", "address.json")
 
 
 def _family_ready(cfg):

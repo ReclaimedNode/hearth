@@ -7,7 +7,9 @@ import os
 import sys
 import time
 
-LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "reflex.jsonl")
+import hub_home
+
+LOG = hub_home.kept("data", "reflex.jsonl")
 
 
 def fmt(r):

@@ -10,12 +10,12 @@ data/persona.json holds {person: {"dials", "skin", "candid_until"}}, data/person
 nothing is added to the prompt: server.py's own butler is the default, and the local brains keep their short cached prompt.
 Riley's settings never change Sam's. What to call the person is address_link.py's business, so nothing here says "sir".
 """
-import re
 import threading
 import time
 import urllib.parse
 
 import tools
+import wordcut
 
 FILE, JOKES = "persona.json", "persona-gags.json"
 LOCK = threading.Lock()
@@ -94,7 +94,7 @@ def settings(person):
 
 # ---------------------------------------------------------------- running jokes
 def _key(words):
-    return {w for w in re.findall(r"[a-z0-9]+", str(words or "").lower()) if len(w) > 2}
+    return {w for w in wordcut.words(words) if wordcut.long_enough(w)}
 
 
 def keep_joke(trigger, line):

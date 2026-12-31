@@ -30,6 +30,7 @@ import sys
 import time
 
 import tools
+import wordcut
 
 STATUS = "purpose_chore_status"
 SUMMARY = "purpose_chores"
@@ -49,7 +50,7 @@ def _ha():
 
 
 def _words(s):
-    return [w for w in re.findall(r"[a-z0-9]+", str(s or "").lower()) if w not in _FILL]
+    return [w for w in wordcut.words(s) if w not in _FILL]
 
 
 def _attrs(s):

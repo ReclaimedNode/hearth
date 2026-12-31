@@ -171,7 +171,7 @@ check("no built-in name is left in the phone code", not re.search(r"\bSam\b", _s
 _host.HOST.clear(); _tools.DATA = _tools_data
 
 # ================================================================ 5. saying it
-A.ROOT = WORK
+A.hub_home.HOME = WORK
 A.STATE.update(cfg=None, local=None)
 t = tools.TOOLS.get("set_address") or {}
 check("the tool exists, takes the four forms, and acts without asking first (it only changes how Jarvis speaks)",

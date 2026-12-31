@@ -34,6 +34,7 @@ import languard
 import sealed
 import standby
 import tools
+import wordcut
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 MISSIONS_DIR = os.path.join(tools.DATA, "missions")
@@ -376,7 +377,7 @@ def _file_note(title, md):
         s = bay_adapter.srv()
         folder = os.path.join(s.notes_root(CTX["cfg"]), NOTE_DIR)
         os.makedirs(folder, exist_ok=True)
-        name = re.sub(r"[\\/:*?\"<>|#\[\]]", "", title).strip() or "Fleet report"
+        name = wordcut.title(re.sub(r"[\\/:*?\"<>|#\[\]]", "", title)).strip() or "Fleet report"
         path, n = os.path.join(folder, name + ".md"), 2
         while os.path.exists(path):
             path, n = os.path.join(folder, f"{name} {n}.md"), n + 1
@@ -615,7 +616,7 @@ def _t_open(cfg, person, a):
     which = str(a.get("which") or "").lower().strip()
     pick = bs[0]
     if which and which not in ("last", "latest", "newest", "the last one", "it", "that"):
-        words = [w for w in re.findall(r"[a-z0-9]+", which) if len(w) > 2 and w not in ("the", "app", "one", "build", "built")]
+        words = [w for w in wordcut.words(which, fold=False) if wordcut.long_enough(w) and w not in ("the", "app", "one", "build", "built")]
         scored = sorted(bs, key=lambda b: -sum(w in (str(b.get("brief", "")) + " " + str(b.get("note", ""))).lower() for w in words))
         if words and not any(w in (str(scored[0].get("brief", "")) + " " + str(scored[0].get("note", ""))).lower() for w in words):
             raise tools.ToolError("no build matches that; the builds are: " + "; ".join(str(b.get("brief"))[:60] for b in bs[:5]))

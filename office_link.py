@@ -24,6 +24,7 @@ import urllib.request
 from email.message import EmailMessage
 
 import languard
+import wordcut
 
 MAIL = "https://gmail.googleapis.com/gmail/v1/users/me/"
 CALENDAR = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
@@ -303,7 +304,7 @@ def _add_event(text):                              # Google reads the sentence i
 
 def _event_called(said):
     """The event of today or tomorrow whose title shares the most words with what was said, and its address."""
-    words = [w for w in re.findall(r"[a-z0-9]+", str(said).lower()) if len(w) > 2]
+    words = [w for w in wordcut.words(said, fold=False) if wordcut.long_enough(w)]
     score = lambda e: sum(w in e.title.lower() for w in words)  # noqa: E731
     best = max(_span(datetime.date.today(), 2, 25), key=score, default=None)
     if best is None or not score(best):

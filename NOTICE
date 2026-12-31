@@ -14,3 +14,5 @@ NOT covered by that licence:
     packages up to version 2.1.3 have been written again for this project, after his design. The README's Credits section and
     THIRD-PARTY.md say more.
   * Bundled third-party libraries, each under its own licence, listed in THIRD-PARTY.md.
+  * The name Reclaimed Node and its mascot Node, including the browser tab icon (viewer/favicon.svg and its copy in frontdoor.py). They
+    may be passed on unchanged as part of this project, but not used as the name, logo or mascot of anything else.

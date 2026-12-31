@@ -22,6 +22,7 @@ os.environ["JARVIS_DATA"] = os.path.join(WORK, "data")
 import programs  # noqa: E402
 import studio as S  # noqa: E402
 import video_link as V  # noqa: E402
+V.tools.DATA = os.environ["JARVIS_DATA"]      # never the hub's own: this test writes an activity log and films (until 2.6.0 it did so in the real folder)
 
 RESULTS = []
 

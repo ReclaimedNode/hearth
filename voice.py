@@ -268,6 +268,8 @@ class VoiceBay:
     def speak(self, text):
         """Return (wav_bytes, cache_hit). Raises ValueError for bad input, VoiceUnavailable to fall back."""
         text = " ".join(str(text or "").split())
+        if len(text) > 4 * MAX_CHARS:                 # the marks and links that are dropped below never make up that much
+            raise ValueError(f"text is {len(text)} characters; one request is capped at {MAX_CHARS}")
         try:
             import speech_text                     # 71°F -> "71 degrees Fahrenheit", mph -> "miles per hour", [W1] dropped
             text = speech_text.for_ear(text)

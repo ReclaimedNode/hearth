@@ -22,6 +22,7 @@ import urllib.request
 
 import languard
 import tools
+import wordcut
 
 PLACEHOLDER = "PUT-YOUR-HA-TOKEN-HERE"
 SECURE_DOMAINS = {"lock", "cover", "alarm_control_panel", "garage_door"}
@@ -80,7 +81,7 @@ READ_ONLY = {"sensor", "binary_sensor", "assist_satellite", "device_tracker", "e
 
 
 def _words(s):
-    return [_PLURAL.get(w, w) for w in re.findall(r"[a-z0-9]+", str(s).lower()) if w not in ("the", "a", "an", "my", "in", "of", "please")]
+    return [_PLURAL.get(w, w) for w in wordcut.words(s) if w not in ("the", "a", "an", "my", "in", "of", "please")]
 
 
 def _name(s):

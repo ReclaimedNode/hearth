@@ -19,7 +19,9 @@ import sys
 import threading
 import time
 
+import hub_home
 import tools
+import wordcut
 
 FOLDER = "memory"
 ALWAYS_CHARS = 4000
@@ -37,7 +39,7 @@ _NOT_A_FACT = re.compile(r"^(?:to|when|how|what|why|who|where|if|me|us|the (?:ti
 
 def _folder(cfg):
     srv = _srv()
-    root = srv.notes_root(cfg) if srv is not None else os.path.join(os.path.dirname(os.path.abspath(__file__)), "notes")
+    root = srv.notes_root(cfg) if srv is not None else hub_home.kept("notes")
     return os.path.join(root, FOLDER)
 
 
@@ -80,7 +82,7 @@ def facts(cfg):
 
 
 def _plain(t):
-    return [w for w in re.findall(r"[a-z0-9]+", str(t or "").lower())
+    return [w for w in wordcut.words(t)
             if w not in ("the", "a", "an", "that", "is", "are", "my", "i", "me", "our", "we", "to", "of", "about", "and", "s", "remember", "forget", "please")]
 
 

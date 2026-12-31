@@ -25,6 +25,7 @@ import time
 import urllib.error
 import urllib.request
 
+import hub_home
 import languard
 import money
 import standby
@@ -587,7 +588,8 @@ def _stream(b, body, on_text=None, on_think=None, should_stop=None, timeout=300,
                 time.sleep(1.2)
                 continue
             reasonw = getattr(e, "reason", None)
-            out["error"] = (f"I can't reach the brain at {b['base_url']} ({reasonw})" if reasonw and not out["text"]
+            walled = hub_home.walled_off(e, b["base_url"]) if not out["text"] else ""
+            out["error"] = (walled if walled else f"I can't reach the brain at {b['base_url']} ({reasonw})" if reasonw and not out["text"]
                             else str(e) if isinstance(e, (standby.CutOff, standby.NoAnswer)) else f"the line dropped ({e.__class__.__name__})")
             out["secs"] = round(time.time() - t0, 2)
             if standby.gone(e):

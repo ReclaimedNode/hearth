@@ -15,11 +15,13 @@ from anyone who can reach the address would stop it. Here:
 
 A server class uses Server; its handler puts Guard first and reads every body with self.take_body(n).
 """
+import functools
 import re
 import socket
 import sys
 import threading
 import time
+import traceback
 from http import HTTPStatus
 from http.server import ThreadingHTTPServer
 
@@ -129,8 +131,28 @@ class _HeaderLines:
         return line
 
 
+def always_answers(do):
+    """Around a do_...: what nobody thought of (a list where a word belongs) gets an answer too, not a line that goes dead (2.6)."""
+    @functools.wraps(do)
+    def run(self):
+        try:
+            return do(self)
+        except OSError:                          # the caller went away
+            raise
+        except Exception:  # noqa: BLE001
+            if getattr(self, "_began", None) is self.headers:
+                raise                            # in the middle of an answer: only the end of the connection can say so
+            traceback.print_exc()
+            return self.send_error(500, "that could not be handled")
+    return run
+
+
 class Guard:
     """Before BaseHTTPRequestHandler in a handler's list of base classes."""
+
+    def send_response(self, *a, **kw):
+        self._began = getattr(self, "headers", None)
+        super().send_response(*a, **kw)
 
     def version_string(self):
         return "Hearth"                          # the Server header: no Python, no version
@@ -172,6 +194,10 @@ class Guard:
         if lines.odd:
             self.close_connection = True
             self.send_error(400, explain="one of the headers can't be read")
+            return False
+        if "\0" in self.path or "%00" in self.path:             # in no address of ours, and no file name can hold it
+            self.close_connection = True
+            self.send_error(400, explain="that address can't be read")
             return False
         lengths = self.headers.get_all("Content-Length") or []
         if self.headers.get("Transfer-Encoding") is not None or len(set(lengths)) > 1 or \

@@ -15,6 +15,7 @@ import time
 import phone_code
 import phone_words
 import tools
+import wordcut
 from call_host import HOST, ask, ask_json, card, cfg, google, note, person, spoken, tell_app, tell_phone, tel, who
 
 LIVE, LOCK = {}, threading.RLock()                                      # id -> what the page's call card shows, also for a while after the call
@@ -118,7 +119,7 @@ def keep(call):
 
 def history(about="", days=30, most=8):
     """The newest first; about: any of these words is in it."""
-    words = {w for w in re.findall(r"[a-z0-9]{3,}", str(about or "").lower())} - set("the and you did say said call called what when who how that with about him her they".split())
+    words = {w for w in wordcut.words(about, fold=False) if wordcut.long_enough(w)} - set("the and you did say said call called what when who how that with about him her they".split())
     found = []
     try:
         with open(os.path.join(tools.DATA, HISTORY), encoding="utf-8") as f:

@@ -899,8 +899,11 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:7px 4px;bord
 #tabs button[aria-selected=true]{background:rgba(255,255,255,.09);color:var(--ink)}#tabs button:focus-visible{outline:2px solid var(--accent)}
 #tabs .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#fca5a5;margin-left:7px}[data-off]{display:none!important}.row button.fold{background:transparent;color:var(--ink);font-size:16px;padding:4px 8px 4px 0}"""
 
+# the tab's icon, for the pages one sees before signing in: the same as viewer/favicon.svg, which this service can't read
+ICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="13" fill="#17375e"/><g transform="rotate(-6 32 32)"><rect x="4" y="10" width="56" height="45" rx="6" fill="#e6e8ee" stroke="#2b3444" stroke-width="3"/><rect x="5.5" y="11.5" width="53" height="8" rx="3" fill="#2b3444"/><rect x="9" y="13.5" width="9" height="4" rx="1" fill="#5cc0f5"/><rect x="46" y="13.5" width="9" height="4" rx="1" fill="#f2b533"/><g fill="#fff" stroke="#1b2230" stroke-width="2"><ellipse cx="21" cy="32" rx="9" ry="10.5"/><ellipse cx="43" cy="32" rx="9" ry="10.5"/></g><g fill="#2b7fb0"><circle cx="23" cy="31" r="6"/><circle cx="45" cy="31" r="6"/></g><g fill="#0d121c"><circle cx="23.5" cy="31" r="3.6"/><circle cx="45.5" cy="31" r="3.6"/></g><g fill="#fff"><circle cx="25.5" cy="28.5" r="1.8"/><circle cx="47.5" cy="28.5" r="1.8"/></g><path d="M23 46q9 7 18 0" fill="none" stroke="#1b2230" stroke-width="3.5" stroke-linecap="round"/></g></svg>"""
+
 LOGIN_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Jarvis · sign in</title><link rel="stylesheet" href="/frontdoor/style.css"></head><body>
+<title>Jarvis · sign in</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/frontdoor/style.css"></head><body>
 <form class="card" id="f" autocomplete="on"><h1>J.A.R.V.I.S.</h1><h2>{family}</h2>
 <p id="lead">Sign in to your own Jarvis.</p>
 <label for="name">Your name</label><input id="name" name="username" autocomplete="username" required>
@@ -913,7 +916,7 @@ LOGIN_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta
 
 DEMO_CHECKS = threading.BoundedSemaphore(3)
 DEMO_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>Hearth demo</title><link rel="stylesheet" href="/frontdoor/style.css"></head><body><div class="card"><h1>HEARTH</h1><h2>This is the demo for the app</h2>
+<title>Hearth demo</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/frontdoor/style.css"></head><body><div class="card"><h1>HEARTH</h1><h2>This is the demo for the app</h2>
 <p>There is nothing to see here in a browser. Type this address into the Hearth app and sign in with the demo's name and passphrase.</p>
 <p>Everybody who tries the demo shares one conversation. It is cleared every night.</p></div></body></html>"""
 
@@ -951,7 +954,7 @@ new MutationObserver(function(){var w=document.getElementById('whoChip');if(w&&w
 })();"""
 
 SETTINGS_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Jarvis · settings</title><link rel="stylesheet" href="/frontdoor/style.css"></head><body><div class="card wide">
+<title>Jarvis · settings</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/frontdoor/style.css"></head><body><div class="card wide">
 <div class="row between"><div><h1>J.A.R.V.I.S.</h1><h2>Settings · {whose}</h2></div>
 <div class="row"><button class="ghost" id="back" type="button">Back to my Jarvis</button></div></div>
 <div id="lockbox"></div><nav id="tabs" role="tablist" aria-label="Settings"></nav><div id="list" data-tab="people"></div><div id="admin"></div><div class="err" id="err"></div></div><script src="/frontdoor/family.js"></script></body></html>"""
@@ -1483,18 +1486,23 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
         return urllib.parse.urlsplit(origin).netloc in {m for m in mine if m}
 
     # -- routing
+    @webguard.always_answers
     def do_GET(self):
         self.route()
 
+    @webguard.always_answers
     def do_HEAD(self):
         self.route()
 
+    @webguard.always_answers
     def do_POST(self):
         self.route()
 
+    @webguard.always_answers
     def do_PUT(self):
         self.route()
 
+    @webguard.always_answers
     def do_DELETE(self):
         self.route()
 
@@ -1531,6 +1539,8 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
             return self.reply(200, LOGIN_HTML.format(**page_vars(cfg)), "text/html; charset=utf-8")
         if path == "/favicon.ico":
             return self.reply(204)
+        if path == "/favicon.svg":
+            return self.reply(200, ICON, "image/svg+xml")
         if self.command == "POST" and path.startswith("/frontdoor/api/") and not self.same_origin():
             return self.json_reply(403, {"error": "sign-in requests come only from this page"})
         if not webguard_read_ok(self.command, path, self.headers):
@@ -2243,7 +2253,7 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
             conn = http.client.HTTPConnection("127.0.0.1", int(m["port"]), timeout=330)
             conn.request(self.command, path_qs, body=body or None, headers=headers)
             r = conn.getresponse()
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
             return self.json_reply(502, {"error": f"{m['name']}'s Jarvis isn't answering right now ({e.__class__.__name__}). "
                                                   "Try again in a minute.", "code": "jarvis_down"})
         ctype = r.getheader("Content-Type") or ""
@@ -2282,10 +2292,12 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
         try:
             if self.command == "HEAD":
                 return None
+            passed = 0
             while True:
-                chunk = r.read1(65536) if hasattr(r, "read1") else r.read(65536)
+                chunk = r.read1(65536)
                 if not chunk:
                     break
+                passed += len(chunk)
                 if length is not None:
                     self.wfile.write(chunk)
                 else:
@@ -2293,8 +2305,10 @@ class Door(webguard.Guard, BaseHTTPRequestHandler):
                 self.wfile.flush()
             if length is None:
                 self.wfile.write(b"0\r\n\r\n")
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+            elif passed < int(length):
+                self.close_connection = True               # it stopped in the middle (a restart): say so, or the browser waits for the rest
+        except (OSError, http.client.HTTPException):
+            self.close_connection = True
         finally:
             conn.close()
         return None

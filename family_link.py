@@ -20,7 +20,9 @@ import threading
 import time
 
 import famdb
+import hub_home
 import tools
+import wordcut
 import name_link
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -49,7 +51,7 @@ def can_write(cfg):
 
 def mirror_dir(cfg=None):
     d = _fam(cfg or STATE["cfg"]).get("notes_dir") or MIRROR
-    return d if os.path.isabs(d) else os.path.join(ROOT, d)
+    return d if os.path.isabs(d) else hub_home.kept(d)
 
 
 def _connect(cfg):
@@ -57,7 +59,8 @@ def _connect(cfg):
 
 
 def _safe_path(title):
-    t = re.sub(r"[\\/:*?\"<>|#\[\]\x00-\x1f]", "", " ".join(str(title or "").split()))[:80].strip(" .")
+    t = re.sub(r"[\\/:*?\"<>|#\[\]\x00-\x1f]", "", " ".join(str(title or "").split()))[:80]
+    t = wordcut.title(t).strip(" .")
     return (t or "Note") + ".md"
 
 

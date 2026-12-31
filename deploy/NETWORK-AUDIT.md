@@ -104,6 +104,15 @@ per-turn record (`/drill/connections`), whatever path it took.
 | Built mission apps | this server only (CSP), CDNs only with `missions.allow_cdn: true` | when opened | A (B-like opt-in for CDNs) | browser |
 | Links you click (sources `[W1]`, OAuth sign-in pages, Drive links) | wherever the link points, in your browser | when you click | your click | n/a |
 
+**Only in the hub inside Hearth for Mac (2.6.0).** A server has none of these files (`deploy/mac-only.txt`, self-test BL).
+
+| what | destination | when | approved by | logged as |
+|---|---|---|---|---|
+| A model to run on this Mac | huggingface.co, and hf.co where it sends you on (`app_engine.py`, through `languard.open_cloud`); each file is checked by its SHA-256 | when somebody presses the button for it | C | `CLOUD` (`cloud: fetching a model that was asked for`) |
+| The engine for that model; Apple's own model | this Mac only: 127.0.0.1:4728 and a free port for the engine, 127.0.0.1:4729 (`app_engine.py`, `app_mac.py`), each with a key | when that brain is asked | A | `SENT` |
+
+There the hub itself listens on 127.0.0.1 only (a port from 4730 to 4749) and answers nobody without the secret that the app makes new at each start (`standalone.py`, `server.from_the_app`).
+
 ## 3. Install-time and owner-run tools (D)
 
 | what | downloads from | printed? |

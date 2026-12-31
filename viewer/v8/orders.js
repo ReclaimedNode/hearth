@@ -76,7 +76,6 @@ const quiet = within("that's (ok|okay|fine)|no need (to|for) keep? /(?:updat|che
 const myList = starting("<whats> on my <list>|my (list|task|tasks|to do|to dos|todo|todos)|what (do|should) i (do|need to do|work on)");
 const COUNT = { one: 0, 1: 0, two: 1, 2: 1, three: 2, 3: 2, four: 3, 4: 3, five: 4, 5: 4 };
 const link = only("yes? open (it|that|them|the link|(link|number)? {n: one|two|three|four|five|1|2|3|4|5}) (in a new tab)?");
-const hubKeeps = starting("remember|don't forget|dont forget|keep in mind|from now on");                   // memory_link.py keeps these, the whole sentence, the same as from a phone
 const TIED = /\s+(?:(?:and\s+)?(?:connect(?:ed|ing)?|link(?:ed|ing)?|wired?)\s+(?:(?:it|this)\s+)?to|under|next to|near)\s+(?:(?:my|the)\s+)?/i;
 const aReminder = starting("remind me|(add|set|create) a? reminder"), someList = within("<list>|lists");
 const provider = only("(use|switch to|go to|try|speak (in|with)) (your|the)? {name: local|studio|offline|free|cloned|cloud|online|premium|automatic|auto} voice");

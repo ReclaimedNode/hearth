@@ -166,7 +166,9 @@ import os as _os
 import re as _re
 import time as _time
 
-OUTBOUND_LOG = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "logs", "outbound.log")
+import hub_home
+
+OUTBOUND_LOG = hub_home.kept("logs", "outbound.log")
 _LOG_LOCK = _threading.Lock()
 _MAX_TURN_RECORDS = 2000
 OUTBOUND_MAX_BYTES = 10_000_000                  # outbound.log rolls over to .1 .. .3 past this
@@ -576,7 +578,7 @@ def open_self(req, timeout, reason="tool: this Jarvis"):
 def own_server_cfg():
     """config.json "server" of the Jarvis this tool belongs to (the folder it runs from). {} if unreadable."""
     try:
-        with open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "config.json"), encoding="utf-8") as f:
+        with open(hub_home.kept("config.json"), encoding="utf-8") as f:
             import json as _json
             return _json.load(f).get("server") or {}
     except (OSError, ValueError):

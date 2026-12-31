@@ -26,6 +26,11 @@ module's export list replaced by `self.MPVision = { FilesetResolver, HandLandmar
 The weather is looked up at [MET Norway](https://api.met.no) when somebody asks for it: their data, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), put into words and
 other units by the hub. Where a place is comes from Wikipedia. Neither is part of this repository.
 
+**Hearth for Mac** runs this hub inside the app, and can run a model there too. The engine for it, [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), comes with the app, not with this
+repository. The models `app_engine.py` offers are fetched from [Hugging Face](https://huggingface.co) when somebody asks for one, and keep their own licenses: Gemma 4 (Google) and Qwen 3.5 (the Qwen team), both
+prepared by Unsloth, and Muse Glimmer 1.5 (Meta) are under Apache-2.0; Nemotron 3 Nano is licensed by NVIDIA Corporation under the
+[NVIDIA Nemotron Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-nemotron-open-model-license/).
+
 Optional tools the installer can fetch on request (Asterisk, Chromium, faster-whisper, Node packages for missions and
 teardowns; for the Studio: [HyperFrames](https://github.com/heygen-com/hyperframes) 0.9.107, Apache-2.0, and
 [GSAP](https://gsap.com) 3.15.0, under GSAP's own standard license) keep their own licenses and are not part of this

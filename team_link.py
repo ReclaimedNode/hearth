@@ -27,6 +27,7 @@ import uuid
 
 import brainstream
 import tools
+import wordcut
 
 CTX = {"cfg": None}
 JOBS = {}
@@ -279,7 +280,7 @@ def _file_note(cfg, job, done):
         s = _srv()
         folder = os.path.join(s.notes_root(cfg), "missions")
         os.makedirs(folder, exist_ok=True)
-        name = re.sub(r"[\\/:*?\"<>|#\[\]]", "", "Team - " + (job.get("title") or job["task"][:50])).strip() or "Team report"
+        name = re.sub(r"[\\/:*?\"<>|#\[\]]", "", "Team - " + wordcut.title(job.get("title") or job["task"][:50])).strip() or "Team report"
         path, n = os.path.join(folder, name + ".md"), 2
         while os.path.exists(path):
             path, n = os.path.join(folder, f"{name} {n}.md"), n + 1

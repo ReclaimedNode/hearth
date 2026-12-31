@@ -19,6 +19,7 @@ Hearth in about half an hour.
   and a self-test fails if the code gains a new one.
 - Anything that sends, spends, deletes or changes security asks first.
 - Python 3 standard library only. No package manager, no containers, no account with anyone.
+- **No server?** The same hub runs inside [Hearth for Mac](https://github.com/ReclaimedNode/hearth-mac-updates), for one person on one Mac (Apple silicon).
 
 **A second brain for your notes**
 - Your markdown notes as a 3D galaxy you can fly through, with an assistant beside it that answers from them, and

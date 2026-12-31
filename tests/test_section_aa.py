@@ -210,6 +210,37 @@ fcfg["members"][1]["port"] = free_port()
 st, r = req("GET", "/api/v1/hello", RILEY)
 check("... (down)", st == 502 and r["code"] == "jarvis_down", (st, r))
 
+
+def breaks_off(says):
+    """A person's Hearth that stops in the middle of this answer (it is restarted). -> (what arrives at the caller, how long until the line ends)"""
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(1)
+
+    def one():
+        c, _ = s.accept()
+        c.recv(65536)
+        c.sendall(says)
+        c.close()
+        s.close()
+    threading.Thread(target=one, daemon=True).start()
+    fcfg["members"][1]["port"] = s.getsockname()[1]
+    t0, got = time.time(), b""
+    with socket.create_connection(("127.0.0.1", dp), timeout=12) as c:
+        c.sendall(b"GET /api/v1/hello HTTP/1.1\r\nHost: hearth.test.lan\r\nAuthorization: Bearer " + RILEY.encode() + b"\r\n\r\n")
+        try:
+            while more := c.recv(65536):
+                got += more
+        except TimeoutError:
+            got += b"[still open]"
+    return got, time.time() - t0
+
+
+got, took = breaks_off(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 5000\r\n\r\n{\"half\":")
+check("a Hearth that stops in the middle of an answer: the line ends, so that nobody waits for the rest", got.endswith(b'{"half":') and took < 5, (got[-60:], took))
+got, took = breaks_off(b"what is this\r\n\r\n")
+check("... and one that talks nonsense isn't answering", b"502" in got.split(b"\r\n")[0] and b"jarvis_down" in got, got[-200:])
+
 # ---------------------------------------------------------------- 3. files
 pdf = b"%PDF-1.4\n" + b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj " \
       b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 100]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>endobj " \

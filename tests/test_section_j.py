@@ -106,7 +106,8 @@ APPROVED = {
     "deploy/self_update.py": {"spawn": 2, "http.client": 3},        # root's updater (1.7.0), only when a grown-up's Jarvis asks: git as the clone's owner (fetch from GitHub), the clone's install.sh; "is Jarvis back?" on loopback only
     "deploy/setup_update.py": {"spawn": 3},                         # install time: systemctl (the path unit), git config --get (no network)
     "webguard.py": {},
-    "frontdoor.py": {"http.client": 17},                             # the family sign-in: to each person's Jarvis on 127.0.0.1 only
+    # frontdoor.py 17 -> 19 (2.6): two lines that catch HTTPException, no new connection
+    "frontdoor.py": {"http.client": 19},                             # the family sign-in: to each person's Jarvis on 127.0.0.1 only
     "deploy/phone/install-asterisk.sh": {"download": 1, "spawn": 1},  # install time (apt); runs make_prompts.py
     "deploy/phone/make_prompts.py": {"http.client": 3},             # this machine only: the first person's /tts
     "deploy/imessage/install-mac.sh": {"download": 3},             # python check text, "brew install python" hint, curl to its own helper on 127.0.0.1
@@ -129,6 +130,10 @@ APPROVED = {
     "preflight.py": {"http.client": 6, "spawn": 3, "dns": 1, "socket": 1},   # sir's preflight (+ family checks on 127.0.0.1; own LAN address)
     "standby.py": {"http.client": 2},                               # only the names of its errors: a server that hung up (2.5.0)
     "server.py": {"spawn": 1},                                      # build.py
+    "standalone.py": {"socket": 1, "spawn": 1},                                 # Hearth for Mac only: is this port of 127.0.0.1 free (nothing is sent); cp, before an update
+    # Hearth for Mac only: the engine inside the app, at 127.0.0.1 and nowhere else (every http.client line; five of the eight only name its errors). The programs are the
+    # engine, the one that ends it when the hub is gone, and tmutil, so that Time Machine leaves the models out. Models are fetched through languard.open_cloud.
+    "app_engine.py": {"http.client": 8, "socket": 1, "spawn": 3},
     "setup_sculta.py": {"spawn": 1},   # 2.5.0, install time and only with --with-sculta: one pinned package from the npm registry, sha512-checked; node makes a test box
     "setup_rea.py": {"download": 4, "spawn": 1},                    # install time: npm rea-agents (pinned, printed)
     "setup_voice.py": {"spawn": 2, "download": 1},                  # install time: VoiceStudio's installer (printed)

@@ -1,0 +1,13 @@
+# Only for the hub inside Hearth for Mac, whose build takes them from the repository. A server never loads them, so an install or update leaves them out of the
+# installed copies (the hub's and each person's). One path a line, as in retired.txt. Self-test BL checks it. BL is on the list itself: a self-test that stays
+# behind when somebody goes back to an older version would be called a failure there.
+standalone.py
+app_engine.py
+app_health.py
+app_mac.py
+app_web.py
+tests/test_section_bc.py
+tests/test_section_bg.py
+tests/test_section_bh.py
+tests/test_section_bi.py
+tests/test_section_bl.py

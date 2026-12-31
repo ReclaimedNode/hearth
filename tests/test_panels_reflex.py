@@ -128,6 +128,16 @@ with sync_playwright() as p:
     pg = open_page(390, 844); voice("triage the inbox"); box = pg.locator("#rxside section").bounding_box()
     check("on a phone the cards fit the screen", box["x"] >= 0 and box["x"] + box["width"] <= 390, box)
     check("no errors on the page", not errors, errors)
+    # 2.6: with an answer under it and little room above, the strip was opened and folded 60 times a second
+    for w, h, words in ((1000, 600, 160), (1440, 500, 20), (1440, 650, 160), (1440, 800, 160)):
+        pg = open_page(w, h)
+        pg.evaluate("""(n) => { const a = document.createElement("div"); a.id = "j-answer"; a.style.cssText = "display:block;height:30vh"; a.textContent = "word ".repeat(n);
+          const j = document.getElementById("jarvis"); j.style.height = "auto"; j.append(a, Object.assign(document.createElement("div"), { style: "height:60px" })); }""", words)
+        pg.wait_for_timeout(1500)
+        flips = pg.evaluate("""async () => { let n = 0, was = null; const s = document.querySelector("#rx .strip"), t = performance.now();
+          while (performance.now() - t < 1500) { await new Promise(requestAnimationFrame); const v = getComputedStyle(s).display; n += was !== null && v !== was; was = v; } return n; }""")
+        check(f"an answer comes up in a window of {w} x {h}: the bars stay as they are", flips == 0, flips)
+        pg.close()
     b.close()
 
 print(f"\n{sum(RESULTS)}/{len(RESULTS)} passed")

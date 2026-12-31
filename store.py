@@ -37,6 +37,7 @@ import threading
 import time
 import traceback
 
+import hub_home
 import pgwire
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -57,7 +58,7 @@ ENC_MAGIC = b"JENC1"
 S = {"backend": "files", "cfg": None, "instance": socket.gethostname().split(".")[0], "url": None, "active": False,
      "lease_s": 30, "sync_s": 5, "keys": None, "trees": {}, "local": {}, "remote": {}, "last_push": None, "last_pull": None,
      "last_error": None, "skipped_secrets": [], "pushed": 0, "pulled": 0, "lost": False, "stopping": False, "threads": [],
-     "epoch": 0, "offline": False, "offline_since": None, "resume": None, "last_probe": 0.0, "manifest_saved": 0.0,
+     "epoch": 0, "offline": False, "offline_since": None, "resume": None, "last_probe": 0.0, "manifest_saved": 0.0, "manifest_due": True, "manifest_epoch": None,
      "announced": set(), "prior_lease": {}}
 LOCK = threading.RLock()
 _TL = threading.local()
@@ -247,7 +248,7 @@ def _fingerprint(path, plain):
 def _trees(cfg):
     import tools
     nd = cfg.get("notes_dir", "notes")
-    notes = os.path.normpath(nd if os.path.isabs(nd) else os.path.join(ROOT, nd))
+    notes = os.path.normpath(nd if os.path.isabs(nd) else hub_home.kept(nd))
     return {"data": os.path.realpath(tools.DATA), "notes": os.path.realpath(notes)}
 
 
@@ -370,13 +371,13 @@ def was_last_holder():
 def _save_manifest(force=False):
     """Persist what the database last got from/gave to this copy (throttled; always on force)."""
     now = time.time()
-    if not force and now - S["manifest_saved"] < 2:
-        return
+    if not force and (not S["manifest_due"] and S["manifest_epoch"] == S["epoch"] or now - S["manifest_saved"] < 2):
+        return                                       # as it is on the disk already: with two thousand files it was half a megabyte every five seconds, day and night (2.6)
     try:
         _write_json_private(_data_file(MANIFEST_FILE), {"instance": S["instance"], "epoch": S["epoch"], "t": now,
                                                         "local": {k: list(v) for k, v in S["local"].items()},
                                                         "remote": S["remote"]})
-        S["manifest_saved"] = now
+        S.update(manifest_saved=now, manifest_due=False, manifest_epoch=S["epoch"])
     except OSError as e:
         S["last_error"] = f"manifest: {e}"
 
@@ -750,7 +751,7 @@ def push(force=False):
                 continue
             fp = _fingerprint(key, plain)
             if not force and S["remote"].get(key) == fp:
-                S["local"][key] = (size, mtime, fp)
+                S["local"][key], S["manifest_due"] = (size, mtime, fp), True
                 continue
             up.append((key, plain, size, mtime, fp))
         for key in list(S["remote"]):
@@ -784,6 +785,7 @@ def push(force=False):
             S["remote"][key] = None
             S["local"].pop(key, None)
         S["pushed"] += len(up) + len(gone)
+        S["manifest_due"] = True
         S["last_push"] = time.time()
         _save_manifest()
         return {"pushed": len(up), "deleted": len(gone), "skipped_secrets": len(skipped)}
@@ -803,7 +805,7 @@ def pull():
             return {"written": 0, "removed": 0, "moved_aside": 0, "empty": True}
         local = scan()
         written = removed = aside = 0
-        trash = os.path.join(ROOT, ".sync-trash", time.strftime("%Y%m%d-%H%M%S"))
+        trash = hub_home.kept(".sync-trash", time.strftime("%Y%m%d-%H%M%S"))
         remote = {}
         for path, fp, deleted, enc in rows:
             remote[path] = None if deleted else fp

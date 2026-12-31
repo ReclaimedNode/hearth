@@ -70,10 +70,6 @@ def retrieve(q):
     return hits, (1.0 if hits else 0.0)
 
 
-def _telegram_on():
-    return bool(BAY.get("pocket") and BAY["pocket"].configured())
-
-
 def raise_card(kind, title, body="", source=None, speak=None, priority=None, **kw):
     card = {"id": f"c{int(time.time() * 1000)}{os.urandom(2).hex()}", "t": time.time(), "kind": kind, "title": str(title)[:200],
             "body": str(body)[:1200], "priority": priority or "normal", "source": source or kind, "speak": speak,

@@ -164,10 +164,13 @@
     const side = vis($("side"));
     const left = (side && !document.body.classList.contains("collapsed") ? side.right : 0) + 20;
     put(rx, { left: px(left), right: px(COL_R + COL_W + 16), bottom: px(H - ref + 14), top: "auto" });
-    // no room above it for the inbox/tasks column? show the strip folded to its pill
-    const r = rx.getBoundingClientRect();
-    const t = vis($("j-tasks")) || vis($("j-inbox"));
-    document.body.classList.toggle("kg-fold", !!(r.top < 64 + 90 || (t && t.bottom > r.top - 8 && t.left < r.right)));
+    // no room above it for the inbox/tasks column? show the strip folded to its pill. Measured as if it were open: folding makes it shorter, and measured
+    // folded it seemed to fit again, so it was opened and folded 60 times a second as long as an answer stood under it (2.6)
+    const body = document.body.classList, was = body.contains("kg-fold");
+    body.remove("kg-fold");
+    const r = rx.getBoundingClientRect(), t = vis($("j-tasks")) || vis($("j-inbox"));
+    if (was) body.add("kg-fold");
+    body.toggle("kg-fold", r.top < 64 + 90 || !!(t && t.top + 60 + GAP > r.top && t.left < r.right));      // (60: the least height wide() gives that column)
   }
 
   function layout() {

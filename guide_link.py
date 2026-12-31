@@ -14,6 +14,7 @@ import json
 import os
 import re
 
+import hub_home
 import languard
 import tools
 
@@ -199,7 +200,7 @@ def _names(cfg, person, a):
     if not changed:
         current = {"your_name": (cfg.get("bays") or {}).get("person")}
         return {"ok": True, "current": current, "say": "Tell me your name, sir, and I'll put it in."}
-    path = os.path.join(ROOT, "config.json")
+    path = hub_home.kept("config.json")
     if os.path.exists(path):
         disk = json.load(open(path, encoding="utf-8"))
         for field, v in changed.items():

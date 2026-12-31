@@ -25,6 +25,7 @@ import frontdoor  # noqa: E402
 import hands_link  # noqa: E402
 import kid_limits  # noqa: E402
 import server as S  # noqa: E402
+RETRIEVE = S.retrieve                        # (stood in for further down)
 import stage_brain  # noqa: E402
 import stage_build  # noqa: E402
 import stage_page  # noqa: E402
@@ -167,6 +168,146 @@ hands_link.STATE["cfg"] = {"web": {"searxng_url": "http://192.168.1.20:8888/"}}
 mine = hands_link.search_url("a b")
 hands_link.STATE["cfg"] = {"web": {"searxng_url": "http://192.0.2.208:8888"}}
 check("the screen takeover searches with the household's own SearXNG, where there is one", mine == "http://192.168.1.20:8888/search?q=a%20b" and "192.0.2" not in hands_link.search_url("a"), mine)
+
+# ================================================================ 8. a story is a story: what happens in it is no claim that anything was done (2.6)
+import reflex_link as RX  # noqa: E402
+TALE = "The keeper climbed the stairs. He had sent the letter, booked the last boat and locked the door. \"I've turned the lamp off,\" he said, \"and it's done.\""
+SAYS[:] = [TALE]
+RX.CTX["cfg"] = hub
+keep = RX.judge, RX.enabled, S.tools_mod.HOOKS["judge"]
+RX.enabled = lambda *a, **k: True
+RX.judge = lambda q, a, r=None: {"blocked": True}                          # the reflex at its most suspicious
+S.tools_mod.HOOKS["judge"] = [RX._judge_hook]
+S.run_with_tools = lambda cfg, person, brain, mode, messages, tl, **k: (TALE, {}, "stop", [], None)
+for q in ("tell me a story about a lighthouse.", "told me a story.", "Tell me a story", "Write a poem about a letter"):
+    check("a story comes as it was told: " + q, S._ask(hub, "Sam", q)["answer"] == TALE, S._ask(hub, "Sam", q)["answer"])
+for q in ("Tell me a joke and turn off the lights", "Write a poem and email it to Riley", "Tell me a story, then lock the door", "Text Riley", "Did the letter go out?"):
+    check("an order or a question is still guarded: " + q, S._ask(hub, "Sam", q)["answer"] != TALE)
+for q in ("Tell me a joke and wake me at 7", "Can you tell me a story, and also make a note that the milk is out", "Tell me a story and let Riley know dinner is ready", "tell me a joke while you turn off the lights",
+          "tell me a story. Lights off.", "did you send the letter? also tell me a joke", "tell me a joke & kill the lights", "tell me a joke and get the garage door"):
+    check("... and so is an order said another way: " + q, S._ask(hub, "Sam", q)["answer"] != TALE)
+for q in ("tell me a story and make it funny", "tell me a story about a cat and a dog", "tell the kids a story about a keeper who lets the light go out", "write a poem about the sea, and let it rhyme", "tell us a joke, then another one"):
+    check("... but this is still only a story: " + q, S._ask(hub, "Sam", q)["answer"] == TALE)
+RX.enabled = lambda *a, **k: False
+check("without the reflex too", S._ask(hub, "Sam", "Tell me a story")["answer"] == TALE and S._ask(hub, "Sam", "Tell me a joke and turn off the lights")["answer"] != TALE)
+for tale in (True, False):
+    sent = []
+    live = S.Live(lambda kind, text: sent.append(kind), tale=tale)
+    for i in range(0, len(TALE), 9):
+        live.feed(TALE[i:i + 9])
+    live.finish()
+    check(f"while it is written: {'a story stays on the screen' if tale else 'a claim is taken back'}", ("reset" in sent) is not tale and "delta" in sent, sent)
+RX.judge, RX.enabled, S.tools_mod.HOOKS["judge"] = keep
+
+check("the tab's icon is the same before and after signing in", frontdoor.ICON.strip() == open(os.path.join(SRC, "viewer", "favicon.svg"), encoding="utf-8").read().strip() and "/favicon.svg" in frontdoor.LOGIN_HTML)
+
+# ================================================================ 9. the audit of the whole code (2.6)
+import address_link  # noqa: E402
+import build  # noqa: E402
+import http.client as _hc  # noqa: E402
+import http.server as _hs  # noqa: E402
+import random  # noqa: E402
+import re as _re  # noqa: E402
+import speech_text  # noqa: E402
+import store  # noqa: E402
+import wordcut  # noqa: E402
+
+
+def quick(fn, most):
+    t = time.time()
+    fn()
+    return time.time() - t < most
+
+
+digits = "3." + "14159265358979" * 400
+check("5,000 digits in an answer don't hold up the hub", quick(lambda: speech_text.for_ear(digits), 1.5) and speech_text.for_ear("71°F, 1,5 km, 12.5 kWh and 7 mph") ==
+      "71 degrees Fahrenheit, 1,5 kilometers, 12.5 kilowatt hours and 7 miles per hour", speech_text.for_ear("71°F, 1,5 km, 12.5 kWh and 7 mph"))
+check("... nor many spaces or many ands", quick(lambda: (S.NO_SOURCE_RE.sub("", " " * 9000), S.AND_DO_RE.search("and " * 3000), S.TOOL_CITE_RE.sub("", "\n" * 9000), address_link._TAIL.sub("", " " * 9000)), 1.5))
+
+rnd, bits = random.Random(5), ["garden", "plan", "garden plan", "café", "борщ", "борщевик", "買い物", "v2", "c++", "a.b", "...", "-", "the", " "]
+same = True
+for _ in range(300):
+    titles = {build.norm(" ".join(rnd.choices(bits, k=rnd.randint(1, 3)))): i for i in range(rnd.randint(1, 8))}
+    texts = [build.norm(rnd.choice([" ", ""]).join(rnd.choices(bits, k=rnd.randint(0, 20)))) for _ in range(8)]
+    slow = [(i, j) for i, low in enumerate(texts) for t, j in titles.items() if j != i and len(t) >= 4 and _re.search(r"(?<![a-z0-9])" + _re.escape(t) + r"(?![a-z0-9])", low)]
+    same = same and slow == build.mentions(titles, texts)
+check("the notes that name each other are found as before ...", same)
+many = {f"note {i} {w}": i for i, w in enumerate(["lamp", "boiler", "garden"] * 500)}
+check("... and 1,500 of them in a moment", quick(lambda: build.mentions(many, [f"this is note {i} lamp and more words " * 5 for i in range(1500)]), 6))
+with tempfile.TemporaryDirectory() as d:
+    p = os.path.join(d, "index.json")
+    build.write_whole(p, "old")
+    os.chmod(p, 0o640)
+    build.write_whole(p, "a", "b")
+    check("the index is replaced whole, with the rights it had", open(p).read() == "ab" and os.stat(p).st_mode & 0o777 == 0o640 and os.listdir(d) == ["index.json"])
+
+check("words of any script", wordcut.words("Garden plan's v2, snake_case") == ["garden", "plan", "s", "v2", "snake", "case"] and wordcut.words("Küche: 2 Lampen") == ["kuche", "2", "lampen"]
+      and wordcut.words("買牛奶。") == ["買牛", "牛奶"] and wordcut.words("Молоко, ёлка") == ["молоко", "елка"] and wordcut.words("किताब पढ़ो")[0] == "किताब")
+import collections  # noqa: E402
+SHELF = [dict(id=i, label=a, text=b, title_terms=set(S.terms(a)), body=collections.Counter(S.terms(b)), title_low=a.lower()) for i, (a, b) in enumerate([
+    ("Котёл", "Мастер по отоплению приходит в октябре"), ("鍋爐", "暖氣系統維修人員每年十月會來檢查"), ("Kühlschrank", "Der Filter wird im März gewechselt"), ("Garden", "Tomatoes in May")])]
+for q, n in (("когда придёт мастер по отоплению?", 0), ("暖氣維修人員什麼時候來？", 1), ("wann ist der filter im kuhlschrank dran", 2), ("when do the tomatoes go in the garden", 3)):
+    check("a question finds its note: " + q, RETRIEVE(q, SHELF) == [n], RETRIEVE(q, SHELF))
+check("a note's name fits on a disk", len(wordcut.title("請" * 200).encode()) <= 180 and wordcut.title("Garden plan") == "Garden plan" and len((web.slug("😀" * 80) + ".md").encode()) < 250)
+check("\"ok, but don't\" in another language is no yes", not S.tools_mod.is_yes("ok, но не отправляй", "text Riley") and S.tools_mod.is_yes("yes, text Riley", "text Riley") and S.tools_mod.is_yes("yes, Анна", "call Анна"))
+
+with tempfile.TemporaryDirectory() as d:
+    data, S.tools_mod.DATA = S.tools_mod.DATA, d
+    got = []
+    for damaged in ('{"half', "\0" * 50, "null", '"x"', "[1]"):
+        with open(os.path.join(d, "x.json"), "w") as f:
+            f.write(damaged)
+        got.append(S.tools_mod.load_json("x.json", {}))
+    S.tools_mod.DATA = data
+    check("a damaged file counts as none", got == [{}] * 5, got)
+was_tz = os.environ.get("TZ")
+os.environ["TZ"] = "America/Chicago"
+time.tzset()
+at = lambda *a: time.mktime(a + (0,) * (6 - len(a)) + (0, 0, -1))  # noqa: E731
+check("a daily briefing stays at 7 when the clocks change", all(S.tools_mod.same_time_again(at(2027, m, d, 7), at(2027, m, d, 7, 1)) == at(2027, m, d + 1, 7) for m, d in ((3, 13), (11, 6), (6, 1))))
+check("... also after some days off, and tomorrow is tomorrow", S.tools_mod.same_time_again(at(2027, 3, 10, 7), at(2027, 3, 17, 9)) == at(2027, 3, 18, 7) and S.tools_mod._at(at(2027, 3, 13, 23, 30), 1, 9, 0) == at(2027, 3, 14, 9))
+os.environ.pop("TZ") if was_tz is None else os.environ.update(TZ=was_tz)
+time.tzset()
+
+with tempfile.TemporaryDirectory() as d:
+    kept = {k: store.S[k] for k in ("trees", "local", "remote", "epoch", "manifest_due", "manifest_saved", "manifest_epoch")}
+    wrote, real = [], store._write_json_private
+    store._write_json_private = lambda p, o: wrote.append(1)
+    store.S.update(trees={"data": d}, local={}, remote={}, epoch=1, manifest_due=True, manifest_saved=0.0, manifest_epoch=None)
+    for _ in range(3):
+        store._save_manifest()
+        store.S["manifest_saved"] = 0.0
+    once = len(wrote)
+    store.S["epoch"] = 2
+    store._save_manifest()
+    store._write_json_private = real
+    store.S.update(kept)
+    check("what the database last got is written down once, and again only when it changed", once == 1 and len(wrote) == 2, (once, len(wrote)))
+
+
+class _Odd(webguard.Guard, _hs.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    @webguard.always_answers
+    def do_GET(self):
+        raise TypeError("nobody thought of this")
+
+
+_srv = webguard.Server(("127.0.0.1", 0), _Odd)
+threading.Thread(target=_srv.serve_forever, daemon=True).start()
+_got, _err = [], sys.stderr
+sys.stderr = open(os.devnull, "w")
+for path in ("/x", "/%00"):
+    c = _hc.HTTPConnection("127.0.0.1", _srv.server_address[1], timeout=10)
+    c.request("GET", path)
+    _got.append(c.getresponse().status)
+    c.close()
+sys.stderr = _err
+_srv.shutdown()
+check("what nobody thought of gets an answer too, and so does an address with a zero in it", _got == [500, 400], _got)
 
 # ================================================================ 4. a yes that could not be saved
 Q = {"id": "quinn", "name": "Quinn", "role": "child"}

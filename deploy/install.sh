@@ -204,6 +204,9 @@ mkdir -p "$PREFIX/deploy"; cp -a "$SRC/deploy/." "$PREFIX/deploy/"
 while read -r old; do                                                  # what earlier versions had and this one does not
   case "$old" in ""|\#*|/*|*..*) ;; *) rm -f -- "$PREFIX/$old" ;; esac
 done < "$SRC/deploy/retired.txt"
+while read -r mac; do                                                  # what only the hub inside Hearth for Mac uses (2.6.0)
+  case "$mac" in ""|\#*|/*|*..*) ;; *) rm -f -- "$PREFIX/$mac" ;; esac
+done < "$SRC/deploy/mac-only.txt"
 rm -rf "$PREFIX/bays/__pycache__"; rmdir "$PREFIX/bays" 2>/dev/null || true         # nothing of ours lives there any more; a file of yours keeps it
 fi
 mkdir -p "$PREFIX/data"; chmod 700 "$PREFIX/data"                     # tokens, documents, the schedule: never served

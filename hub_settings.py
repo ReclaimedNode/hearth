@@ -474,7 +474,7 @@ def brain_models(cfg, where, url="", key=""):
     try:
         return (M.cloud_models(url, key, api) if api else M.models_at(url, key))[:2000]
     except Exception as e:  # noqa: BLE001
-        raise No((M.cloud_why if api else M.why)(e)) from None
+        raise No(M.cloud_why(e) if api else M.why(e, url)) from None
 
 
 def save_brain(path, where, url, key, model, anyway=False):

@@ -112,6 +112,51 @@ before = len(FETCHES)
 unknown = [AL.verify(sign(claims(sub=f"x{i}"), head={"alg": "RS256", "kid": f"made-up-{i}"}), BLOCK)[0] for i in range(5)]
 check("a made-up key id is refused and cannot make Jarvis fetch keys over and over", unknown == [None] * 5 and len(FETCHES) - before <= 1,
       (unknown, len(FETCHES) - before))
+
+
+def at_once(kids, fetch, forget=False):
+    """Requests that arrive in the same moment, one for each key id: (who got in, how often the keys were fetched, how long it took)."""
+    if forget:
+        AL._KEYS.clear()                                    # as after a restart
+    else:
+        AL._KEYS[TEAM]["t"] -= AL.REFETCH_MIN + 1           # the last fetch was a while ago
+    AL._SEEN.clear()
+    AL._fetch_keys, n, got, start = fetch, len(FETCHES), [None] * len(kids), threading.Barrier(len(kids))
+    toks = [sign(claims(sub=f"at-once-{i}"), head={"alg": "RS256", "kid": k}) for i, k in enumerate(kids)]
+
+    def one(i):
+        start.wait()
+        got[i] = AL.verify(toks[i], BLOCK)[0]
+    ts, t0 = [threading.Thread(target=one, args=(i,), daemon=True) for i in range(len(kids))], time.time()
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(20)
+    AL._fetch_keys = fake_fetch
+    return got, len(FETCHES) - n, time.time() - t0
+
+
+def slowly(keys):
+    def fetch(team):
+        FETCHES.append(team)
+        time.sleep(0.3)
+        if keys is None:
+            raise OSError("no way out")
+        return keys
+    return fetch
+
+
+ME = "sam@example.com"
+r = at_once([KID] * 5, slowly({KID: (N, E_PUB)}), forget=True)
+check("after a restart, requests that arrive together all wait for the keys and get in, with one fetch", r[0] == [ME] * 5 and r[1] == 1, r)
+r = at_once([KID + "-new"] * 5, slowly({KID: (N, E_PUB), KID + "-new": (N, E_PUB)}))
+check("the same when Cloudflare has changed its signing key", r[0] == [ME] * 5 and r[1] == 1, r)
+r = at_once([KID, "made-up"] * 3, slowly({KID: (N, E_PUB)}), forget=True)
+check("somebody with a made-up key who waits along still doesn't get in", r[0] == [ME, None] * 3 and r[1] == 1, r)
+r = at_once(["made-up"] * 5, slowly(None), forget=True)
+check("when Cloudflare can't be reached, nobody gets in and nobody is left waiting", r[0] == [None] * 5 and r[1] == 1 and r[2] < 5 and not AL._COMING, r)
+AL._KEYS.clear()
+
 check("the signature is checked with the full padding (a short signature is refused)",
       AL.verify(f"{h}.{p}.{b64(b'\\x01' * 64)}", BLOCK)[0] is None)
 check("not configured means refused, even with a perfectly good token", AL.verify(GOOD, None)[0] is None and AL.verify(GOOD, {})[0] is None)

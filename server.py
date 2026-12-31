@@ -71,12 +71,14 @@ If sir asks you to do anything else, use no tag: answer in words that you cannot
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
+import hub_home  # noqa: E402
 import languard  # noqa: E402  required: the server will not run without the LAN guard
 import name_link  # noqa: E402
 import pagekeep  # noqa: E402  the page names its scripts with a mark, so that the browser keeps them
 import brainstream  # noqa: E402
 import money  # noqa: E402  what paid brains cost, and the most they may
 import standby  # noqa: E402  another brain steps in when one can't be reached
+import wordcut  # noqa: E402  words in any script
 import webguard  # noqa: E402  slow, half-sent and odd requests can't tie the server up
 import access_link  # noqa: E402  Cloudflare Access: the one way a request from the internet is let in
 
@@ -120,6 +122,8 @@ TOOL_MODULES = ("ha", "googlelink", "bay_adapter", "assist_link", "memory_link",
                 "ready_link",                                      # 2.5.1: "your film is ready" for whoever has put the phone away (after app_link)
                 "kid_link",                                        # 2.5.0: a child asks a grown-up for a feature (after family_link and app_link)
                 "health_link", "settings_link")                                     # 1.27.0: is every part working (last: it looks at the others)
+if hub_home.IN_APP:                                     # Hearth for Mac: the app itself is what gets updated, and it doesn't move to another machine
+    TOOL_MODULES = tuple(m for m in TOOL_MODULES if m not in ("transfer_link", "update_link")) + ("app_health", "app_web", "app_mac", "app_engine")
 LOADED_TOOL_MODULES = {}
 if tools_mod is not None:
     for _m in TOOL_MODULES:
@@ -152,8 +156,9 @@ HEARS = {}                             # mode -> HearingBay
 MAX_WAV_BYTES = 2 * 16000 * 31 + 1024  # 30 s of 16 kHz mono 16-bit, plus header
 
 VIEWER = os.path.join(ROOT, "viewer")
-CONFIG_PATH = os.path.join(ROOT, "config.json")
-INDEX_PATH = os.path.join(ROOT, "brain-index.json")
+APP_KEY = {"key": ""}                  # inside Hearth for Mac: what the app shows with every request (standalone.py sets it)
+CONFIG_PATH = hub_home.kept("config.json")
+INDEX_PATH = hub_home.kept("brain-index.json")
 
 VOICES = {}                            # mode -> VoiceBay
 VOICE_MODE = {}                        # mode -> what X-Jarvis-Voice says right now
@@ -236,8 +241,8 @@ REFERS_RE = re.compile(r"\b(?:another|more|longer|shorter|again|same|that|this|i
 MADE_UP_NOTE = ("\n\n(This is to be made up: a new one, told in full. Begin with the thing itself. Not a word about notes, sources or which brain you are, "
                 "and nothing repeated from earlier answers here.)")
 # ... and what an earlier answer said about its brain and about sources it didn't have is not shown to it as an example.
-NO_SOURCE_RE = re.compile(r"\s*\[(?!\s*(?:W?\d|(?-i:[A-Z_]{3,})\b))(?:[^\]\n]{0,60}\b(?:source|sources|notes?|none|message|clock|knowledge|conversation)\b[^\]\n]{0,60}|\s*[\u2014\u2013-]\s*)\]", re.I)
-NOTES_ASIDE_RE = re.compile(r"\s*(?:[,;]|\s[\u2014\u2013-])\s*(?:and |since |though |as |but )*(?:(?:no notes?|the notes) match(?:ed)?\b[^.;!?\u2014\n]*|"      # "..., and no notes matched the question"
+NO_SOURCE_RE = re.compile(r"(?<!\s)\s*\[(?!\s*(?:W?\d|(?-i:[A-Z_]{3,})\b))(?:[^\]\n]{0,60}\b(?:source|sources|notes?|none|message|clock|knowledge|conversation)\b[^\]\n]{0,60}|\s*[\u2014\u2013-]\s*)\]", re.I)
+NOTES_ASIDE_RE = re.compile(r"\s{0,9}(?:[,;]|\s[\u2014\u2013-])\s*(?:and |since |though |as |but )*(?:(?:no notes?|the notes) match(?:ed)?\b[^.;!?\u2014\n]*|"      # "..., and no notes matched the question"
                             r"[^.;!?\u2014\n\[\]]{0,60}\b(?:no (?:notes?|memos?) (?:required|needed|necessary)|(?:needs?|requires?|requiring|needing) no (?:notes?|memos?)|not (?:of |from |in )?(?:the )?notes|"
                             r"the notes needn't|unclaimed by|untouched by)\b[^.;!?\u2014\n\[\]]*)", re.I)       # "Lima, sir \u2014 geography needs no notes"
 WHICH_BRAIN_RE = re.compile(r"^[^.!?\n]{0,60}\b(?:network|networked|local|cloud) brain\b[^.!?:\n]*(?:[:.!?]+(?:\s*\[\d+\])*\s+|$)", re.I)
@@ -252,7 +257,8 @@ def as_example(answer):
 
 # "Tell me a story about a lighthouse", "a longer poem": made up, so neither the notes nor the web are asked whether it is true.
 # Not "the story of how the boiler was fixed": that happened, or it didn't.
-MADE_UP_RE = re.compile(r"\b(?:tell|write|make up|invent|give|compose|read|sing|do|want|hear)\b[^.?!]{0,24}?\b(?:an?|another|one more|some|the kids an?)\s+"
+# "Told me a story" at the very start is how a microphone hears "tell me a story".
+MADE_UP_RE = re.compile(r"(?:\b(?:tell|write|make up|invent|give|compose|read|sing|do|want|hear)\b|^\W*told me\b)[^.?!]{0,24}?\b(?:an?|another|one more|some|the kids an?)\s+"
                         r"(?:[\w'-]+\s+){0,4}?(?:story|stories|tale|fairy ?tale|poem|haiku|limerick|jokes?|riddles?|rhyme)\b(?!\s+(?:of|behind)\b)", re.I)
 
 # ... and these are no wish for something made up: "do I have a story meeting today", "read me a story from my notes", "tell me a true story".
@@ -262,6 +268,18 @@ NOT_MADE_UP_RE = re.compile(r"\bdo (?:i|we)\b|\b(?:true|real|actual|news)(?:[ -]
 
 def is_made_up(question):
     return bool(MADE_UP_RE.search(question or "") and not NOT_MADE_UP_RE.search(question or "") and not WEB_RE.search(question or ""))
+
+
+# ... and do something else as well: "tell me a joke and turn off the lights"
+AND_DO_RE = re.compile(r"(?:\b(?:and|then|also|after that)|[,;.&])\s+(?:(?:and|then|also|please|afterwards)\s+){0,3}(?:turn|switch|shut|put|set|dim|brighten|lock|unlock|open|close|start|stop|play|pause|resume|run|activate|arm|disarm|raise|"
+                       r"lower|send|text|e-?mail|mail|message|post|print|share|notify|remind|call|ring|book|reserve|order|buy|pay|add|schedule|save|store|keep|file|remember|delete|remove|cancel|"
+                       r"wake|kill|cut|make (?:a|an|the|sure|me|us|my|it (?:dark|bright|warm|cool|quiet))|do (?:my|our|the)|get (?:the|my|me|us)|let (?!it\b|there\b)\w+ know|tell (?!me\b|us\b|it\b)\w+|note|clean|vacuum)\b"
+                       r"|\b(?:while|after|before|once|when|as soon as)\s+you\b|\b(?:did|have) you\b|\blights?,?\s+(?:off|out|on)\b", re.I)
+
+
+def only_made_up(question):
+    """Something made up and nothing else. People in a story send letters and lock doors: that is no claim that anything was done here (2.6)."""
+    return is_made_up(question) and not COMMAND_RE.search(question) and not AND_DO_RE.search(question)
 
 
 SYSTEM_PROMPT = PERSONA   # the only system prompt; see the PERSONA block at the top of this file
@@ -419,8 +437,8 @@ def describe(cfg, state):
 
 def terms(text):
     out = []
-    for w in re.findall(r"[a-z0-9]+", text.lower()):
-        if len(w) < 3 or w in STOP:
+    for w in wordcut.words(text):
+        if not wordcut.long_enough(w) or w in STOP:
             continue
         if len(w) > 4 and w.endswith("s") and not w.endswith("ss"):
             w = w[:-1]
@@ -468,7 +486,7 @@ def retrieve(question, notes, boost=()):
             if t in n["title_terms"]:
                 s += 4.0                      # title matches weigh most
             s += min(n["body"].get(t, 0), 4)  # body keyword overlap, capped
-        if len(n["title_low"]) >= 4 and n["title_low"] in q_low:
+        if len(n["title_low"]) >= (4 if n["title_low"].isascii() else 2) and n["title_low"] in q_low:
             s += 6.0                          # the whole title named in the question
         if n["id"] in boost:
             s += 1.5                          # notes from the last answer help follow-ups
@@ -581,8 +599,8 @@ class Live:
     """One answer on its way to whoever is listening. feed() the brain's text as it comes; tool() when it reaches for
     a tool; finish() when that text was the whole answer. Nothing is sent after stop()."""
 
-    def __init__(self, sink, lookup="", fit=None):          # lookup: the question, when "it isn't in the notes" may send it to the web
-        self.sink, self.lookup, self.fit = sink, lookup, fit
+    def __init__(self, sink, lookup="", fit=None, tale=False):          # lookup: the question, when "it isn't in the notes" may send it to the web
+        self.sink, self.lookup, self.fit, self.tale = sink, lookup, fit, tale        # tale: made up, so nothing in it is a claim
         self.acc, self.sent, self.started, self.dead = "", 0, False, False
 
     def _visible(self):
@@ -609,7 +627,7 @@ class Live:
         if self.dead:
             return
         vis = self._visible()
-        if TAG_RE.search(vis) or CLAIM_RE.search(vis) or TOOL_CITE_RE.search(vis) or (self.lookup and says_nothing(vis, self.lookup)):
+        if TAG_RE.search(vis) or (CLAIM_RE.search(vis) and not self.tale) or TOOL_CITE_RE.search(vis) or (self.lookup and says_nothing(vis, self.lookup)):
             return self.stop()                      # an action tag, a claim of something done, or "not in the notes"
         if not final:
             if vis.startswith("[") and "]" not in vis[:100] and len(vis) < 100:
@@ -657,7 +675,7 @@ def live_for(cfg, question):
         except Exception:  # noqa: BLE001
             fit = None
     lookup = question if web_mod is not None and web_enabled(cfg) and LOOKUP_RE.search(question or "") and not is_private(cfg, question) else ""
-    return Live(sink, lookup=lookup, fit=fit)
+    return Live(sink, lookup=lookup, fit=fit, tale=only_made_up(question))
 
 
 def _sent_whole(b, raw):
@@ -812,7 +830,7 @@ def _brain_call(b, messages, max_tokens, timeout=None, reason=None, tools=None, 
         except languard.NotLocal as e:
             raise RuntimeError(f"blocked: {e}")
         except urllib.error.URLError as e:
-            raise RuntimeError(f"cannot reach brain at {b['base_url']}: {e.reason}")
+            raise RuntimeError(hub_home.walled_off(e, b["base_url"]) or f"cannot reach brain at {b['base_url']}: {e.reason}")
         except RuntimeError:                                       # (NoKey, an HTTP error the brain gave: as always)
             raise
         except Exception as e:  # noqa: BLE001 - it broke off part-way: ask again the ordinary way
@@ -839,7 +857,7 @@ def _brain_call(b, messages, max_tokens, timeout=None, reason=None, tools=None, 
                 continue
             raise RuntimeError(f"brain returned HTTP {e.code}: {detail}")
         except urllib.error.URLError as e:
-            raise RuntimeError(f"cannot reach brain at {b['base_url']}: {e.reason}")
+            raise RuntimeError(hub_home.walled_off(e, b["base_url"]) or f"cannot reach brain at {b['base_url']}: {e.reason}")
         except standby.NoAnswer as e:
             raise RuntimeError(f"{standby.label(b)} can't answer: {e}")
         except standby.HUNG_UP as e:          # it took the question and hung up
@@ -1126,7 +1144,7 @@ def _ask(cfg, person, question, facts=None):
     from_web = any(str(notes[i].get("path") or "").replace(os.sep, "/").startswith(("sites/", "teardowns/")) for i in ids)
     # audit 2: what the hub looked up for a briefing holds other people's words too (who a mail is from and its subject, the titles of invitations),
     # so they count like a mail that was read: from there on a tool that carries something out asks first
-    from_web = from_web or facts is not None
+    from_web = from_web or facts is not None or "What is on his calendar on this Mac" in (extra_ctx or "")      # (only in Hearth for Mac)
     live = live_for(cfg, question)
     try:
         tl = tools_for(cfg, brain, question, person)
@@ -1198,12 +1216,13 @@ def _ask(cfg, person, question, facts=None):
         used = [action["node"]] if action and action.get("type") == "focus" else []
     else:
         if facts is not None:
-            judged = None
+            judged, tale = None, False
             if not any(r["ok"] for r in receipts) and not pending:
                 text = report_only(brain, messages, text, facts)
         else:
-            judged = hook_judge(cfg, person, question, text, receipts, pending)
-        if facts is not None:
+            tale = only_made_up(question)
+            judged = None if tale else hook_judge(cfg, person, question, text, receipts, pending)
+        if facts is not None or tale:
             pass
         elif judged:
             receipt = {"ok": False, "guarded": raw, "judge": True}
@@ -1367,7 +1386,7 @@ def _names_somebody(cfg, text):
         pass
     for name in dict.fromkeys(n.strip() for n in names):
         first = name.split()[0] if name else ""
-        if len(first) < 2:
+        if len(first) < 2 or first.lower() not in text.lower():
             continue
         if first != name and re.search(rf"\b{re.escape(name)}\b", text, re.I):
             return True
@@ -1469,7 +1488,7 @@ def web_answer(cfg, person, question, mode, brain, where, notes, ids, hist, page
     and any tag the brain writes in this pass is ignored: a web page can never make Jarvis do something."""
     sources = [{"id": f"W{i + 1}", "title": p["title"], "url": p["url"]} for i, p in enumerate(pages)]
     blocks = "\n\n".join(f"[W{i + 1}] {p['title']} ({p['url']})\n{p['text']}" for i, p in enumerate(pages)) or "(no pages)"
-    extra_sys, extra_ctx = hook_text("system", cfg, person, question), hook_text("context", cfg, person, question)
+    extra_sys = hook_text("system", cfg, person, question)        # (what the house knows doesn't stand beside words from the web, so it isn't gathered)
     messages = [{"role": "system", "content": PERSONA + (("\n\n" + extra_sys) if extra_sys else "")}]
     for h in hist:
         messages.append({"role": "user", "content": h["q"]})
@@ -1664,8 +1683,8 @@ def asked_to_remember(question):
     return mem is not None and mem.asked(question)
 
 
-TOOL_CITE_RE = re.compile(r"\s*\[tool[s]?\]", re.I)        # the brain's own citation for "a tool did this"
-BRACKET_RE = re.compile(r"[ \t]*\[([^\[\]\n]{1,60})\]")
+TOOL_CITE_RE = re.compile(r"(?<!\s)\s*\[tool[s]?\]", re.I)        # the brain's own citation for "a tool did this"
+BRACKET_RE = re.compile(r"(?<![ \t])[ \t]*\[([^\[\]\n]{1,60})\]")
 
 
 def strip_tool_marks(text, receipts):
@@ -1681,7 +1700,7 @@ def strip_tool_marks(text, receipts):
         return "" if k in ran or k in ("tool", "tools") or re.match(r"tools?\s*:", k) else m.group(0)
 
     out = BRACKET_RE.sub(drop, text)
-    return re.sub(r"[ \t]+([.,;:!?])", r"\1", out).strip() if out != text else text
+    return re.sub(r"(?<![ \t])[ \t]+([.,;:!?])", r"\1", out).strip() if out != text else text
 # "it's done" in a butler's words (lit, extinguished, off they go...) for when sir gave an order
 DONE_RE = re.compile(r"\b(?:done|lit|extinguish(?:ed)?|dimmed|brightened|darkness|off (?:they|it) go(?:es)?|"
                      r"(?:is|are) (?:now )?(?:on|off|locked|unlocked|open|closed)|turned (?:on|off)|switched (?:on|off)|"
@@ -1843,7 +1862,7 @@ REMEMBER_LOCK = threading.Lock()
 
 def notes_root(cfg):
     d = cfg.get("notes_dir", "notes")
-    return os.path.normpath(d if os.path.isabs(d) else os.path.join(ROOT, d))
+    return os.path.normpath(d if os.path.isabs(d) else hub_home.kept(d))
 
 
 def rebuild_index():
@@ -1861,7 +1880,7 @@ def remember(cfg, text, title=None, person="guest"):
     if not text:
         raise ValueError("nothing to remember")
     title = " ".join(str(title or "").split())[:80] or " ".join(re.findall(r"[\w'-]+", text)[:7]).strip() or "Note"
-    title = re.sub(r"[\\/:*?\"<>|#\[\]]", "", title).strip() or "Note"
+    title = wordcut.title(re.sub(r"[\\/:*?\"<>|#\[\]\x00-\x1f]", "", title)).strip() or "Note"
     folder = os.path.join(notes_root(cfg), REMEMBER_DIR)
     with REMEMBER_LOCK:
         os.makedirs(folder, exist_ok=True)
@@ -1931,6 +1950,8 @@ class Handler(webguard.Guard, SimpleHTTPRequestHandler):
         p = urllib.parse.urlsplit(path).path
         if p.startswith("/vendor-holo/"):
             path = "/vendor/mediapipe/" + p[len("/vendor-holo/"):]
+        if p == "/graph-data.js":
+            return hub_home.graph()
         return super().translate_path(path)
 
     def send_range(self):
@@ -2129,6 +2150,11 @@ class Handler(webguard.Guard, SimpleHTTPRequestHandler):
         transferred to someone's computer answers only the hub (and that computer itself)."""
         srv = self.server.cfg.get("server") or {}
         peer = self.client_address[0]
+        if hub_home.IN_APP:                                 # inside Hearth for Mac: the app, and nobody else
+            if self.from_the_app(peer):
+                return True
+            self.send_error(403, "this Hearth belongs to the app on this Mac")
+            return False
         allow = srv.get("allow_clients")
         if allow and peer not in set(allow):
             self.send_error(403, "this Jarvis is reached through the family sign-in")
@@ -2146,6 +2172,17 @@ class Handler(webguard.Guard, SimpleHTTPRequestHandler):
             return True
         self.send_error(403, why or "local network only")
         return False
+
+    def from_the_app(self, peer):
+        """The app starts this hub with a secret made new each time (standalone.py) and sends it with everything: as the sign-in of its own requests, or
+        as the page's cookie. Without it every program and every account on this Mac could read the notes. No secret: nobody gets in."""
+        host = (self.headers.get("Host") or "").strip().lower().rsplit(":", 1)[0]
+        if not APP_KEY["key"] or not access_link.on_this_machine(peer) or host not in ("127.0.0.1", "localhost"):
+            return False
+        said = self.headers.get("Authorization") or ""
+        given = [said[7:].strip()] if said[:7].lower() == "bearer " else []
+        given += re.findall(r"(?:^|;\s*)jv_s=([A-Za-z0-9_-]{20,200})(?=;|$)", self.headers.get("Cookie") or "")
+        return any(hmac.compare_digest(g.encode("utf-8", "replace"), APP_KEY["key"].encode()) for g in given)
 
     def via_access(self, door_checked=False):
         """Who Cloudflare Access signed in for THIS request, or None. Two ways to know: this server checked the token
@@ -2279,6 +2316,7 @@ class Handler(webguard.Guard, SimpleHTTPRequestHandler):
             self.send_json(403, {"error": why})
         return not why
 
+    @webguard.always_answers
     def do_GET(self):
         self._voice_header_sent = False
         languard.set_reason(f"{self.command} {self.path.split('?')[0]}")
@@ -2335,7 +2373,7 @@ class Handler(webguard.Guard, SimpleHTTPRequestHandler):
                                             cloud_allowed=languard.ALLOW_CLOUD_MODELS))
         if parts.path == "/api/graph/version":
             try:
-                ver = str(os.path.getmtime(os.path.join(VIEWER, "graph-data.js")))
+                ver = str(os.path.getmtime(hub_home.graph()))
             except OSError:
                 ver = ""
             return self.send_json(200, {"version": ver})
@@ -2465,6 +2503,7 @@ class Handler(webguard.Guard, SimpleHTTPRequestHandler):
             return False
         return True
 
+    @webguard.always_answers
     def do_POST(self):
         self._voice_header_sent = False
         languard.set_reason(f"{self.command} {self.path.split('?')[0]}")
@@ -2545,7 +2584,7 @@ class Handler(webguard.Guard, SimpleHTTPRequestHandler):
             result = ask(cfg, person, question)
             result["turn"] = turn
             try:
-                result["graph_version"] = str(os.path.getmtime(os.path.join(VIEWER, "graph-data.js")))
+                result["graph_version"] = str(os.path.getmtime(hub_home.graph()))
             except OSError:
                 pass
         except Exception as e:  # report brain/index problems to the page instead of a dead socket
@@ -2767,7 +2806,7 @@ def main():
         if voice_mod is None or not p.get("voice"):
             continue
         try:
-            bay = voice_mod.VoiceBay(p["voice"], ROOT, name)
+            bay = voice_mod.VoiceBay(p["voice"], hub_home.HOME, name)
             bay.in_use = (lambda n=name: cfg["boot_voice"] == n or any(st.get("voice") == n for st in list(STATE.values())))
             VOICES[name] = bay.start()
             VOICE_MODE[name] = VOICES[name].header
@@ -2806,6 +2845,8 @@ def main():
         v, h = p.get("voice") or {}, p.get("hearing") or {}
         print(f"  {name:8} voice {v.get('model_id')} @ {v.get('url')} | ears {h.get('wake_model')} + {h.get('model')}"
               f" @ {h.get('url') or 'this process'}", flush=True)
+    if APP_KEY.get("ready"):
+        APP_KEY["ready"](httpd.server_address[1])
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

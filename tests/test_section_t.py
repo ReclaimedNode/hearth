@@ -106,7 +106,7 @@ subprocess.run(["git", "clone", "-q", ORIGIN, CLONE], check=True, env=GIT_ENV)
 # Jarvis's own folder (a grown-up's), a second grown-up's and a child's: tools.py + update_link.py, version 9.0.0 installed
 for home in (PREFIX, RILEY, KID):
     os.makedirs(os.path.join(home, "data"))
-    for f in ("tools.py", "update_link.py", "hub_names.py"):
+    for f in ("tools.py", "update_link.py", "hub_names.py", "hub_home.py"):
         shutil.copy(os.path.join(SRC, f), os.path.join(home, f))
     open(os.path.join(home, "VERSION"), "w").write("9.0.0\n")
 os.makedirs(os.path.join(PREFIX, "logs"))

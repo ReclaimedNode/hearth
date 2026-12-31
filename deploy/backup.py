@@ -25,7 +25,6 @@ import argparse
 import fcntl
 import json
 import os
-import pwd
 import re
 import shutil
 import socket

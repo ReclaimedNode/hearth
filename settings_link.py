@@ -33,15 +33,16 @@ import urllib.parse
 
 import brainshelf
 import health_link
+import hub_home
 import hub_names
 import hub_settings
 import name_link
 import pushrelay
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-CONFIG = os.environ.get("JARVIS_CONFIG") or os.path.join(ROOT, "config.json")
-LOCKFILE = os.path.join(ROOT, "data", "settings-lock.json")
-ASK = {"request": os.path.join(ROOT, "change", "request.json"), "status": hub_names.FAMILY_STATE + "/status.json"}      # root's helper, for the backup only
+CONFIG = os.environ.get("JARVIS_CONFIG") or hub_home.kept("config.json")
+LOCKFILE = hub_home.kept("data", "settings-lock.json")
+ASK = {"request": hub_home.kept("change", "request.json"), "status": hub_names.FAMILY_STATE + "/status.json"}      # root's helper, for the backup only
 LOCK = threading.Lock()
 API = "/frontdoor/api/"
 COOKIE = "hearth_settings"
@@ -142,6 +143,8 @@ def may_change(handler, cfg):
 
 
 def is_open(handler):
+    if hub_home.IN_APP:                                # only the app gets this far (server.from_the_app), and the Mac is theirs
+        return True
     now = time.time()
     for k in [k for k, t in list(OPEN.items()) if now - t > IDLE]:
         OPEN.pop(k, None)
@@ -192,7 +195,7 @@ def use_key(cfg, typed):
 
 
 def under_systemd():
-    return bool(os.environ.get("INVOCATION_ID"))
+    return bool(os.environ.get("INVOCATION_ID")) or hub_home.IN_APP                # in Hearth for Mac the app starts it again
 
 
 def restart():

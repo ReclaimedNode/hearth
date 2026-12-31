@@ -18,6 +18,7 @@ import re
 import sys
 import unicodedata
 
+import hub_home
 import hub_names
 
 PLACE = ("PUT-", "PUT_", "YOUR-KEY")
@@ -92,7 +93,7 @@ ITEMS = [
      "fields": [("google.client_id", "Google OAuth client ID", False), ("google.client_secret", "Google OAuth client secret", True)],
      "how": "console.cloud.google.com -> APIs & Services -> Credentials -> OAuth client ID (Web); see TOOLS-SETUP.md"},
     {"id": "google_signin", "group": "Google", "tool": "Gmail, Calendar, Sheets, Docs, Drive", "kind": "sign-in",
-     "ready": lambda c, l: bool(_live(l, "google", "connected")) or os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "google-token.json")),
+     "ready": lambda c, l: bool(_live(l, "google", "connected")) or os.path.exists(hub_home.kept("data", "google-token.json")),
      "applies": lambda c: filled(get(c, "google.client_id")),
      "how": "say \"connect my Google account\" to Jarvis and approve"},
     {"id": "leads", "group": "Google", "tool": "the leads sheet", "kind": "setting", "optional": True,
@@ -240,7 +241,7 @@ def _first(cfg):
 
 
 if __name__ == "__main__":                       # python3 config_needs.py   -> the checklist from config alone
-    cfg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")))
+    cfg = json.load(open(hub_home.kept("config.json")))
     live = None
     try:                                          # ask the running Jarvis what is actually up (installs, models, pairing)
         import urllib.request

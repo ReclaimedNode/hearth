@@ -10,10 +10,10 @@ Pure standard library, no network.
 """
 import re
 
-_NUM = r"(\d+(?:[.,]\d+)?)"
+_NUM = r"(?<!\d)(\d+(?:[.,]\d+)?)"       # (never from the middle of a number: 5,000 digits of pi took 11 s, one digit after the other)
 _RULES = [
     # citation marks the screen shows as links: never read "W one", "bracket three" or "tool"
-    (re.compile(r"\s*\[(?:W?\d+(?:\s*,\s*W?\d+)*|tools?(?:\s*:[^\[\]\n]{0,60})?)\]", re.I), ""),
+    (re.compile(r"(?<!\s)\s*\[(?:W?\d+(?:\s*,\s*W?\d+)*|tools?(?:\s*:[^\[\]\n]{0,60})?)\]", re.I), ""),
     # temperatures
     (re.compile(_NUM + r"\s*°\s*F\b"), r"\1 degrees Fahrenheit"),
     (re.compile(_NUM + r"\s*°\s*C\b"), r"\1 degrees Celsius"),

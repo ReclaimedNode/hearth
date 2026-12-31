@@ -28,11 +28,12 @@ import sys
 import threading
 import time
 
+import hub_home
 import hub_names
 import tools
 
 STATE_DIR = os.environ.get("JARVIS_UPDATE_STATE") or hub_names.UPDATE_STATE
-REQ_DIR = os.path.join(tools.ROOT, "update")
+REQ_DIR = hub_home.kept("update")
 PENDING = "update-pending.json"               # data/: who asked for the update that is running, so they hear how it went
 WAIT_CHECK = 60                               # seconds for root to answer "is there an update?" (a git fetch)
 WAIT_LOOK = 25                                # the same look, before asking "shall I update?"

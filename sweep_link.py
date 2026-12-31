@@ -30,7 +30,7 @@ QUERIES = [
 ]
 MAX_MESSAGES = 36
 BATCH = 9
-EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+EMAIL_RE = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 LEDGER_SYS = (
     "You read billing emails and list RECURRING SUBSCRIPTIONS only (streaming, software, cloud, memberships, apps, "

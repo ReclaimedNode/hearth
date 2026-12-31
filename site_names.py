@@ -30,7 +30,7 @@ _HERE = re.compile(r"(?:this|current|the(?: current)?) (?:web ?)?(?:site|page|ta
 _THERE = re.compile(r"\b(?:this|the current) (?:web ?)?(?:tab|page|site)\b", re.I)
 _IT = re.compile(r"(?:it|that|them|this one|that one)?", re.I)
 _CALLED = re.compile(r"\b(?:called|named|which is|at) ([a-z0-9][\w .'-]{1,40}?)(?= (?:and|can|could|please|right|so|then|would)\b|[,.?!]|$)", re.I)
-_TAIL = re.compile(r"\s+(?:again|for me|now|please|quickly|real quick|too)[\s.!?]*$", re.I)
+_TAIL = re.compile(r"(?<!\s)\s+(?:again|for me|now|please|quickly|real quick|too)[\s.!?]*$", re.I)
 _FILLER = set("a ahead an and called for go home homepage is it its landing me my named now of on one page please site that the their this to web website which".split())
 
 

@@ -23,6 +23,7 @@ import time
 
 import bay_adapter
 import tools
+import wordcut
 
 LOCK = threading.Lock()
 LOOPS, PEOPLE, CAPTURES, EPISODES = "jarvis-loops.json", "jarvis-people.jsonl", "jarvis-captures.jsonl", "jarvis-episodes.jsonl"
@@ -35,7 +36,7 @@ WORDS_TOO = set("will may mark grace hope bill rose art sue drew grant chase ric
 
 
 def _words(text):
-    return [w for w in re.findall(r"[a-z0-9]+", str(text or "").lower()) if len(w) > 2 and w not in PLAIN]
+    return [w for w in wordcut.words(text, fold=False) if wordcut.long_enough(w) and w not in PLAIN]
 
 
 def _hits(words, text):
@@ -162,6 +163,9 @@ def note_person(name, context, source="desk"):
 
 
 def _named(name, question):
+    low = question.lower()
+    if name.split()[0].lower() not in low:               # for nearly every name; a pattern for each would cost more than the rest of the question
+        return False
     if re.search(rf"\b{re.escape(name.lower())}\b", question.lower()):
         return True
     first = name.split()[0]

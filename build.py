@@ -15,18 +15,20 @@ import re
 import sys
 from itertools import combinations
 
+import hub_home
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 EXCERPT_CHARS = 700
 BRAIN_CHARS = 4000            # per-note text kept for retrieval
 SHARED_LINK_CAP = 12          # skip a shared [[target]] linked from more notes than this (avoids hairballs)
 
-WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
+WIKILINK = re.compile(r"\[\[([^\]|#]{1,500})(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
 FRONTMATTER = re.compile(r"\A---\s*\n.*?\n---\s*\n", re.S)
 
 
 def load_config():
     try:
-        with open(os.path.join(ROOT, "config.json"), encoding="utf-8") as f:
+        with open(hub_home.kept("config.json"), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}
@@ -57,11 +59,55 @@ def excerpt(text, limit):
     return (cut[:space] if space > limit * 0.8 else cut).rstrip(",.;: ") + "…"
 
 
+_WORD = re.compile(r"[a-z0-9]+")
+
+
+def mentions(titles, texts):
+    """Which text names which title as words of its own. titles: {title: id}, texts: [text], both through norm(). -> (text, id) pairs in order of the texts.
+    Every title against every text took minutes with a thousand notes, at each start and each "remember that ..." (2.6). So: which texts have all the words of a title, and only those are read."""
+    having = {}                                       # word -> the texts it is in
+    for i, low in enumerate(texts):
+        for w in set(_WORD.findall(low)):
+            having.setdefault(w, set()).add(i)
+    found = []
+    for order, (title, j) in enumerate(titles.items()):
+        if len(title) < 4:
+            continue
+        words = set(_WORD.findall(title))
+        if words:
+            places = set.intersection(*sorted((having.get(w, set()) for w in words), key=len))
+        else:                                         # a title without a Latin letter or a digit
+            places = range(len(texts))
+        named = None
+        for i in places:
+            if i != j and title in texts[i]:
+                named = named or re.compile(r"(?<![a-z0-9])" + re.escape(title) + r"(?![a-z0-9])")
+                if named.search(texts[i]):
+                    found.append((i, order, j))
+    return [(i, j) for i, _, j in sorted(found)]
+
+
+def write_whole(path, *parts):
+    """Whoever reads it meanwhile gets the old one or the new one, never half of each."""
+    new = f"{path}.{os.getpid()}.new"
+    try:
+        with open(new, "w", encoding="utf-8") as f:
+            f.writelines(parts)
+        if os.path.exists(path):
+            os.chmod(new, os.stat(path).st_mode & 0o7777)
+        os.replace(new, path)
+    except PermissionError:                           # the file may be written, but nothing beside it
+        if os.path.exists(new):
+            os.remove(new)
+        with open(path, "w", encoding="utf-8") as f:
+            f.writelines(parts)
+
+
 def main():
     cfg = load_config()
     notes_dir = sys.argv[1] if len(sys.argv) > 1 else cfg.get("notes_dir", "notes")
     if not os.path.isabs(notes_dir):
-        notes_dir = os.path.join(ROOT, notes_dir)
+        notes_dir = hub_home.kept(notes_dir)
     notes_dir = os.path.normpath(notes_dir)
     if not os.path.isdir(notes_dir):
         sys.exit(f"Notes folder not found: {notes_dir}")
@@ -73,7 +119,7 @@ def main():
     paths.sort(key=lambda p: os.path.relpath(p, notes_dir).lower())
     # family mode: the family's shared notes (family_link.py keeps a read-only copy here) join the galaxy as "Family"
     fam = (cfg.get("family") or {}).get("notes_dir") or "family-notes"
-    fam = os.path.normpath(fam if os.path.isabs(fam) else os.path.join(ROOT, fam))
+    fam = os.path.normpath(fam if os.path.isabs(fam) else hub_home.kept(fam))
     family_paths = []
     if (cfg.get("family") or {}) and os.path.isdir(fam):
         for dirpath, dirnames, filenames in os.walk(fam):
@@ -111,15 +157,14 @@ def main():
             pairs[key] = kind
 
     targets = {}
-    for i, (md, low) in enumerate(raw):
+    for i, (md, _) in enumerate(raw):
         wl = {norm(m) for m in WIKILINK.findall(md)}
         for t in wl:
             targets.setdefault(t, set()).add(i)
             if t in by_title:
                 add(i, by_title[t], "wikilink")
-        for title, j in by_title.items():           # plain mention of another note's title
-            if j != i and len(title) >= 4 and re.search(r"(?<![a-z0-9])" + re.escape(title) + r"(?![a-z0-9])", low):
-                add(i, j, "mention")
+    for i, j in mentions(by_title, [low for _, low in raw]):          # plain mention of another note's title
+        add(i, j, "mention")
     for t, members in targets.items():              # notes that share a [[wikilink]]
         if 2 <= len(members) <= SHARED_LINK_CAP:
             for a, b in combinations(sorted(members), 2):
@@ -134,12 +179,9 @@ def main():
         n["degree"] = degree[n["id"]]
     assert all(n["id"] == idx for idx, n in enumerate(nodes))
 
-    os.makedirs(os.path.join(ROOT, "viewer"), exist_ok=True)
-    with open(os.path.join(ROOT, "viewer", "graph-data.js"), "w", encoding="utf-8") as f:
-        f.write("// Generated by build.py. Do not edit by hand.\n")
-        f.write("const GRAPH = " + json.dumps({"nodes": nodes, "links": links}, ensure_ascii=False) + ";\n")
-    with open(os.path.join(ROOT, "brain-index.json"), "w", encoding="utf-8") as f:
-        json.dump({"notes_dir": notes_dir, "notes": brain}, f, ensure_ascii=False)
+    os.makedirs(os.path.dirname(hub_home.graph()), exist_ok=True)
+    write_whole(hub_home.graph(), "// Generated by build.py. Do not edit by hand.\n", "const GRAPH = " + json.dumps({"nodes": nodes, "links": links}, ensure_ascii=False) + ";\n")
+    write_whole(hub_home.kept("brain-index.json"), json.dumps({"notes_dir": notes_dir, "notes": brain}, ensure_ascii=False))
 
     groups = sorted({n["group"] for n in nodes})
     print(f"Indexed {len(nodes)} notes, {len(links)} links, {len(groups)} groups ({', '.join(groups)}) from {notes_dir}")

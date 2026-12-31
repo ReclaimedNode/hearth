@@ -36,6 +36,7 @@ import urllib.parse
 
 import name_link
 import tools
+import wordcut
 
 PLACES = ("jarvis", "ha", "google")
 
@@ -69,7 +70,7 @@ def _mod(name):
 
 
 def _words(s):
-    return [w for w in re.findall(r"[a-z0-9]+", str(s or "").lower()) if w not in _FILL]
+    return [w for w in wordcut.words(s) if w not in _FILL]
 
 
 def _fits(words, title):

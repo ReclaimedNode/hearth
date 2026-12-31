@@ -29,6 +29,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
+import hub_home  # noqa: E402
 import languard  # noqa: E402
 from setup_keys import save  # noqa: E402
 
@@ -73,7 +74,7 @@ def call(url, key, body=None, timeout=20):
         return json.loads(r.read() or b"null")
 
 
-def why(e):
+def why(e, url=""):
     """One plain line for whatever went wrong."""
     if isinstance(e, languard.NotLocal):
         return ("that address is not on your home network. For a cloud service with an API key, run this again "
@@ -85,6 +86,9 @@ def why(e):
             return "something answers there, but not as a model server (HTTP 404): check the port"
         return f"the server answered HTTP {e.code}"
     if isinstance(e, (urllib.error.URLError, OSError)):
+        walled = hub_home.walled_off(e, url)
+        if walled:
+            return walled
         return f"nothing answered there ({getattr(e, 'reason', e)}): check the address, the port, and that the server is running"
     return f"the answer could not be read ({type(e).__name__})"
 
@@ -107,7 +111,7 @@ def try_it(url, key, model, extra):
             said = (msg.get("content") or msg.get("reasoning_content") or "").strip()
             return True, ex, f"it answered: {said[:60] or '(an empty answer)'}"
         except Exception as e:  # noqa: BLE001  (every failure becomes one plain line)
-            last = why(e)
+            last = why(e, url)
     return False, extra, last
 
 
@@ -370,7 +374,7 @@ def main():
         return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else ""
 
     quiet = "--yes" in args
-    path = os.environ.get("JARVIS_CONFIG") or os.path.join(ROOT, "config.json")
+    path = os.environ.get("JARVIS_CONFIG") or hub_home.kept("config.json")
     cfg = json.load(open(path, encoding="utf-8"))
     brain = dict((cfg.get("brains") or {}).get(EVERYDAY) or {})
     if not quiet and not sys.stdin.isatty():
@@ -462,5 +466,5 @@ def main():
 
 if __name__ == "__main__":
     import name_link
-    name_link.terminal(os.environ.get("JARVIS_CONFIG") or os.path.join(ROOT, "config.json"))      # its lines use the household's name for its assistant
+    name_link.terminal(os.environ.get("JARVIS_CONFIG") or hub_home.kept("config.json"))      # its lines use the household's name for its assistant
     sys.exit(main())

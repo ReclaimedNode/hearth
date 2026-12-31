@@ -543,9 +543,9 @@ def speakable(text):
     t = re.sub(r"\[([^\]]+)\]\((?:https?://)[^)]+\)", r"\1", t)          # [words](link) -> words
     t = re.sub(r"https?://\S+|www\.\S+", "", t)
     t = re.sub(r"\[W\d+\]", "", t)                                     # source marks
-    t = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s+", "", t, flags=re.M)          # list bullets
+    t = re.sub(r"^[ \t]*(?:[-*•]|\d+[.)])\s+", "", t, flags=re.M)          # list bullets
     t = re.sub(r"[*_`#>|]+", "", t)
-    t = re.sub(r"\s*\n+\s*", ". ", t.strip())
+    t = re.sub(r"(?<!\s)\s*\n\s*", ". ", t.strip())
     t = re.sub(r"([.!?:;,])\s*\.(?=\s|$)", r"\1", t)                    # "word:. " left by joining lines
     return re.sub(r"\s{2,}", " ", t).strip()
 

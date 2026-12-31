@@ -247,7 +247,6 @@ def _letter_probs(data, letters):
 
 def _ask_one(state_text, key, q, timeout):
     letters, labels, values = _options(q)
-    crit = q.get("criteria")
     body_lines = [f"QUESTION: {q['instructions']}", "OPTIONS:"] + [f"{L}) {lab}" for L, lab in zip(letters, labels)]
     msgs = [{"role": "system", "content": "You are a fast, careful classifier for a voice assistant. Read STATE, then answer "
                                           "the QUESTION with exactly one option letter and nothing else."},

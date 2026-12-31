@@ -22,10 +22,12 @@ import threading
 import time
 import traceback
 
+import hub_home
 import kid_limits
+import wordcut
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(ROOT, "data")            # tokens, invoices, the schedule: never served to the browser
+DATA = hub_home.kept("data")            # tokens, invoices, the schedule: never served to the browser
 os.makedirs(DATA, exist_ok=True)
 
 # Who is asking, for this request's thread: CURRENT.get("client_ip") is the real LAN address of the device that sent
@@ -280,8 +282,8 @@ def is_yes(text, about=""):
     text = str(text or "").replace("\u2019", "'")
     if not YES_RE.search(text) or UNSURE.search(text):
         return False
-    known = set(re.findall(r"[a-z0-9]+", str(about).lower()))
-    return all(w in YES_WORDS or w in known for w in re.findall(r"[a-z0-9]+", text.lower().replace("'", "")))
+    known = set(wordcut.words(about))
+    return all(w in YES_WORDS or w in known for w in wordcut.words(text.replace("'", "")))
 
 
 def is_no(text):
@@ -354,9 +356,10 @@ def take_pending(person, name=None):
 def load_json(name, default):
     try:
         with open(os.path.join(DATA, name), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
+            d = json.load(f)
+    except (OSError, ValueError, RecursionError):
         return default
+    return d if not isinstance(default, (dict, list)) or isinstance(d, type(default)) else default      # a list where a dictionary belongs is as good as nothing
 
 
 def save_json(name, obj, private=False):
@@ -418,6 +421,14 @@ def unschedule(pred):
     return len(jobs) - len(keep)
 
 
+def same_time_again(at, now):
+    """A daily job's next turn: the same time by the clock on the wall, also on the days when the clocks change (2.6: a briefing at 7 came at 8 from then on)."""
+    was, days = time.localtime(at), 1
+    while (then := time.mktime(was[:2] + (was[2] + days,) + was[3:6] + (0, 0, -1))) <= now:
+        days += 1
+    return then
+
+
 def start_clock(cfg):
     if any(t.name == "reminder clock" and t.is_alive() for t in threading.enumerate()):
         return                                     # one clock per process, however many times boot runs
@@ -432,10 +443,7 @@ def start_clock(cfg):
                     rest = [j for j in jobs if j.get("at", 0) > now]
                     for j in due:            # repeating jobs (the morning briefing) come back tomorrow
                         if j.get("repeat") == "daily":
-                            nj = dict(j); nj["at"] = j["at"] + 86400
-                            while nj["at"] <= now:
-                                nj["at"] += 86400
-                            rest.append(nj)
+                            rest.append(dict(j, at=same_time_again(j["at"], now)))
                     if due:
                         save_json("schedule.json", rest)
                 for j in due:
@@ -456,8 +464,8 @@ _NUMS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven"
 
 
 def _at(now, days_ahead, h, mi):
-    lt = time.localtime(now + days_ahead * 86400)
-    return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, h, mi, 0, 0, 0, -1))
+    lt = time.localtime(now)
+    return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + days_ahead, h, mi, 0, 0, 0, -1))      # by the calendar: 24 hours further isn't always tomorrow
 
 
 def parse_when(text, now=None):
@@ -548,7 +556,7 @@ def parse_duration(text):
     for word, n in sorted(_NUMS.items(), key=lambda kv: -len(kv[0])):
         t = re.sub(r"\b%s\b" % word, str(n), t)
     total, found = 0.0, False
-    for n, unit in re.findall(r"(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b", t):
+    for n, unit in re.findall(r"(?<!\d)(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b", t):
         found = True
         total += float(n) * (3600 if unit.startswith("h") else 1 if unit.startswith("s") else 60)
     if not found or total <= 0:

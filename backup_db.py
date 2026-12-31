@@ -18,13 +18,15 @@ import tarfile
 import threading
 import time
 
+import hub_home
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 
 
 def backup_dir(cfg):
-    d = ((cfg.get("database") or {}).get("backup_dir")) or os.path.join(ROOT, "data-backups")
-    return d if os.path.isabs(d) else os.path.join(ROOT, d)
+    d = ((cfg.get("database") or {}).get("backup_dir")) or hub_home.kept("data-backups")
+    return d if os.path.isabs(d) else hub_home.kept(d)
 
 
 def run_backup(cfg):
@@ -85,7 +87,7 @@ def start_nightly(cfg, hour=3):
 
 
 if __name__ == "__main__":
-    cfg = json.load(open(os.path.join(ROOT, "config.json"), encoding="utf-8"))
+    cfg = json.load(open(hub_home.kept("config.json"), encoding="utf-8"))
     import store
     if store.init(cfg) != "postgres":
         sys.exit("The database isn't set up in config.json.")

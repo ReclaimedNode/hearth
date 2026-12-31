@@ -43,8 +43,9 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
+import hub_home  # noqa: E402
 import languard  # noqa: E402  the copy's requests to the hub: LAN only, proxy variables ignored (audit 2026-10-30)
-CONFIG = os.path.join(ROOT, "config.json")
+CONFIG = hub_home.kept("config.json")
 AGENT_PATH = os.path.join(ROOT, "agent", "jarvis_hands_agent.py")
 _spec = importlib.util.spec_from_file_location("jarvis_hands_agent_crypto", AGENT_PATH)
 A = importlib.util.module_from_spec(_spec)
@@ -810,8 +811,8 @@ def cli_start():
     if not S.enabled():
         raise SystemExit("This copy has no database connection in its settings.")
     wait_for_lease(S, S.instance())
-    os.makedirs(os.path.join(ROOT, "notes"), exist_ok=True)
-    if not os.path.exists(os.path.join(ROOT, "brain-index.json")):
+    os.makedirs(hub_home.kept("notes"), exist_ok=True)
+    if not os.path.exists(hub_home.kept("brain-index.json")):
         import subprocess
         subprocess.run([sys.executable, os.path.join(ROOT, "build.py")], cwd=ROOT)
     print("\n   Jarvis on this computer: http://127.0.0.1:4700  (the page you had open switches here by itself)\n", flush=True)

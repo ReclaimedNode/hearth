@@ -118,7 +118,7 @@ def http(method, path, body=None, ctype="application/json", timeout=180, raw=Fal
     except urllib.error.HTTPError as e:
         payload = e.read()
         return e.code, dict(e.headers), (payload if raw else _j(payload)), None, round(time.time() - t0, 3)
-    except (OSError, http_client.HTTPException) as e:  # server gone / dropped the connection: a failed check, not a crash
+    except (OSError, http_client.HTTPException):  # server gone / dropped the connection: a failed check, not a crash
         return 0, {}, ({} if not raw else b""), None, round(time.time() - t0, 3)
 
 
@@ -164,7 +164,7 @@ def check_server():
     while True:          # right after "systemctl restart" the server is still rebuilding the galaxy: give it 30 s
         try:
             code, hdr, body, _, secs = http("GET", "/", raw=True, timeout=10)
-        except Exception as e:  # noqa: BLE001
+        except Exception:  # noqa: BLE001
             code, body, secs = 0, b"", 0
         if code or waited >= 30:
             break
@@ -851,11 +851,16 @@ def check_self_tests():
              "AX": "thinking only when it is needed: quick first, a check of its own, then step by step, with model servers of every kind; and no model known by its name",
              "AY": "another brain steps in when one can't be reached, what paid ones may cost in a month, and whether a server still has the model that was checked",
              "AZ": "the code audit of 2.5: rooms without a way out, the last press of a key, half answers, what paid brains cost, names of models, servers with other habits",
+             "BG": "Hearth for Mac: what the app does itself counts as set up, what needs sudo isn't offered, and a Mac that keeps the app off the home network",
+             "BH": "Hearth for Mac by itself: the web without a search server, this Mac's calendar, reminders and contacts, and Apple's model",
+             "BI": "Hearth for Mac: a model inside the app, fetched, started and ended",
              "BE": "talking to it: the page shows that it hears somebody, what it understood and why it did nothing",
              "BF": "the tour of the main buttons; the assistant's own name where the lists are kept and in the Tools panel",
              "BK": "the code audit of 2.5.2: requests that can't be read, what is never searched for by itself, home said in passing, a yes that couldn't be saved, a hub that is away behind a family's front door",
              "BJ": "the weather from a forecast, home said aloud, and a search without a search server",
              "BD": "a \"stop\" while it is talking: twice, politely, with its own words around it, or written like one",
+             "BL": "a server has nothing of Hearth for Mac in it, nothing answers for it there, and the self-tests leave settings, notes and data alone",
+             "BC": "the hub inside Hearth for Mac: nothing written into the program, only the app gets in, and it ends with the app",
              "BB": "pages that load faster: connections that stay open, scripts that the browser keeps, and never an old script beside a new page",
              "BA": "pages that follow slow work to its end, also after a reload; builds whose line breaks; what a paid service still had; outages on the health page; papers for every household",
              "AT": "the children's switches: allow, ask a grown-up, off; who is asked, whose yes counts, for how long, and that a child can't give it",

@@ -44,6 +44,7 @@ _TEAM_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}\.cloudflareaccess\.com$")
 _AUD_RE = re.compile(r"^[0-9a-f]{32,128}$")
 _LOCK = threading.Lock()
 _KEYS = {}                                   # team -> {"t": fetched at, "keys": {kid: (n, e)}}
+_COMING = {}                                 # team -> an Event while somebody is fetching: the others wait for that answer
 _SEEN = {}                                   # sha256(token + team + aud) -> (exp, who): a checked token is not re-checked
 
 
@@ -197,18 +198,28 @@ def _key(team, kid):
         have = _KEYS.get(team)
         if have and kid in have["keys"] and now - have["t"] < KEY_TTL:
             return have["keys"][kid]
-        if have and now - have["t"] < REFETCH_MIN:      # asked a moment ago: a made-up key id can't make us hammer Cloudflare
-            return have["keys"].get(kid)
-        _KEYS[team] = {"t": now, "keys": dict(have["keys"]) if have else {}}   # claim this fetch; others wait their minute
+        coming = _COMING.get(team)
+        if not coming:
+            if have and now - have["t"] < REFETCH_MIN:      # asked a moment ago: a made-up key id can't make us hammer Cloudflare
+                return have["keys"].get(kid)
+            _KEYS[team] = {"t": now, "keys": dict(have["keys"]) if have else {}}   # claim this fetch
+            _COMING[team] = threading.Event()
+    if coming:                                              # an app that opens asks several things at once: they were refused as strangers after a restart
+        coming.wait(12)
+        with _LOCK:
+            return _KEYS[team]["keys"].get(kid)
+    keys = None
     try:
         keys = _fetch_keys(team)
     except Exception as e:  # noqa: BLE001 - no keys means no entry, never a crash
         print(f"[access] could not fetch the signing keys of {team}: {e.__class__.__name__}: {e}", flush=True)
+    finally:
         with _LOCK:
-            return _KEYS[team]["keys"].get(kid)
+            if keys is not None:
+                _KEYS[team] = {"t": now, "keys": keys}
+            _COMING.pop(team).set()
     with _LOCK:
-        _KEYS[team] = {"t": now, "keys": keys}
-        return keys.get(kid)
+        return _KEYS[team]["keys"].get(kid)
 
 
 def _rsa_sha256_ok(n, e, signed, sig):

@@ -11,6 +11,32 @@ Newest first. Up to 2.2 these notes call the assistant Jarvis, the name this pro
 
 ---
 
+## 2.6.0 — 2026-12-30
+
+One hub for servers and for Hearth for Mac. Your setup keeps working as it is, and there is nothing to do.
+
+- **The hub inside Hearth for Mac and the hub on a server are the same program now.** Until now the app's was kept apart, and each fix had to be made twice. On a server everything stays where it was: settings, notes,
+  data, logs and backups are in the hub's own folder.
+- What only the app uses (`deploy/mac-only.txt`) is left out of an installed hub.
+- **An install or update no longer empties the activity log.** Self-test AJ wrote its own made-up log and films into the first person's `data` folder, so "what did we do" and the briefing forgot what was before the last update.
+  The made-up films it left (`data/videos/morning-bakery-...`) can be deleted.
+- **The page no longer flickers when an answer comes up in a low window.** The bars above it were opened and folded many times a second, for as long as the answer stood there.
+- **A story is no longer answered "I nearly told you that was done".** What people do in a story, a poem or a joke isn't taken for something the assistant claims to have done. A joke and an order in one sentence are still checked.
+- The color swatches in the left panel have clean corners.
+- **The browser tab has an icon:** Node, the Reclaimed Node mascot, on the pages before signing in too.
+- **Many notes are no trouble any more.** Finding out which notes name each other took a minute with 1,000 notes and more with each one, at every start and every "remember that ...", which then failed. It takes a third of a second now, and 3,000 take one.
+  The index is replaced whole, so a question asked at that moment doesn't meet half of it.
+- **Notes, memories and lamps are found in every script**, also in Russian, Greek, Arabic, Hindi, Thai, Chinese, Japanese and Korean, and "cafe" finds "café". Asked for a lamp with such a name, the hub used to mean all of them. A long sentence without spaces can be remembered too. "Ok" with a "but don't" in another
+  language behind it is no longer taken for a yes.
+- **A daily briefing or reminder stays at its time when the clocks change.** It was an hour off from then on.
+- **A long number doesn't hold up the hub.** 5,000 digits in an answer kept it busy for more than ten seconds before a word was said.
+- With PostgreSQL the hub no longer writes its list of files to the disk every five seconds when nothing has changed.
+- **Away from home, the first questions after an update are no longer refused.** With Cloudflare Access, an app that opened right after a restart of the hub could say "Your hub answers on your home network only" for a moment: it asks several things
+  at once, and only the first one waited for Cloudflare's signing keys. Now they all do. Nobody got in who shouldn't.
+- When somebody's hub is restarted in the middle of an answer, the page hears so at once and doesn't wait half a minute. Odd requests get an answer, and a damaged data file counts as an empty one.
+- A question takes about a third of the time it did on a hub that was used for years, before the brain is asked. In Hearth for Mac a model that was just loaded isn't loaded again because two asked for it.
+- New self-tests, which run in the repository only: **BL** (a server has nothing of the app in it), and **BC**, **BG**, **BH**, **BI** for the hub inside the app.
+
 ## 2.5.3 — 2026-12-30
 
 Only the weather. Your setup keeps working as it is, and there is nothing to do.

@@ -26,6 +26,7 @@ import brainstream
 import languard
 import studio
 import tools
+import wordcut
 
 CTX = {"cfg": None, "port": 4700}
 _FONTS = {"t": 0.0, "list": None}
@@ -208,7 +209,7 @@ def _retrieve(words, most):
 
 
 def _find_note(hint):
-    words = [w for w in re.findall(r"[a-z0-9]+", str(hint or "").lower()) if len(w) > 2]
+    words = [w for w in wordcut.words(hint, fold=False) if wordcut.long_enough(w)]
     best, score = None, 0
     for n in _corpus():
         hay = str(n.get("label") or "").lower()
